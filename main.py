@@ -1,6 +1,7 @@
 
 import os
 import io
+import re
 import html
 import discord
 import database
@@ -688,6 +689,10 @@ class TicketModal(discord.ui.Modal):
             )
             return
 
+        # =========================
+        # MAXIMUM 3 OPEN TICKETS
+        # =========================
+
         with database.get_db() as db:
             existing = db.execute(
                 """
@@ -698,17 +703,31 @@ class TicketModal(discord.ui.Modal):
                 (guild.id, interaction.user.id)
             ).fetchall()
 
+        active_tickets = []
+
         for row in existing:
 
             existing_channel = guild.get_channel(row[0])
 
             if existing_channel:
-                await interaction.followup.send(
-                    f"You already have an open ticket: "
-                    f"{existing_channel.mention}",
-                    ephemeral=True
-                )
-                return
+                active_tickets.append(existing_channel)
+
+        if len(active_tickets) >= 3:
+
+            ticket_list = "\n".join(
+                channel.mention for channel in active_tickets
+            )
+
+            await interaction.followup.send(
+                "You can only have **3 open tickets** at a time.\n\n"
+                f"Your existing tickets:\n{ticket_list}",
+                ephemeral=True
+            )
+            return
+
+        # =========================
+        # TICKET CHANNEL PERMISSIONS
+        # =========================
 
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(
@@ -733,8 +752,21 @@ class TicketModal(discord.ui.Modal):
 
         try:
 
+            # =========================
+            # CHANNEL NAME = USERNAME
+            # =========================
+
+            username = re.sub(
+                r"[^a-z0-9_-]",
+                "",
+                interaction.user.name.lower()
+            )[:100]
+
+            if not username:
+                username = f"user-{interaction.user.id}"
+
             channel = await guild.create_text_channel(
-                name="ticket-creating",
+                name=username,
                 overwrites=overwrites,
                 reason="Hannibal ticket creation"
             )
@@ -744,10 +776,6 @@ class TicketModal(discord.ui.Modal):
                 interaction.user.id,
                 channel.id,
                 category
-            )
-
-            await channel.edit(
-                name=f"ticket-{ticket_id:04d}"
             )
 
             embed = ticket_embed(
