@@ -2,7 +2,6 @@
 import sqlite3
 import os
 
-# Keep the database in the same directory as this file.
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_NAME = os.path.join(BASE_DIR, "hannibal.db")
 
@@ -46,7 +45,14 @@ def setup_database():
             )
         """)
 
-        # Migrate older databases safely.
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS staff_roles (
+                guild_id INTEGER NOT NULL,
+                role_id INTEGER NOT NULL,
+                PRIMARY KEY (guild_id, role_id)
+            )
+        """)
+
         columns = {
             row[1]
             for row in db.execute(
