@@ -50,6 +50,14 @@ class CustomBot(discord.Client):
     import dashboard
     dashboard.start_dashboard()
 
+    async def setup_hook(self):
+    database.setup_database()
+
+    import dashboard
+    dashboard.start_dashboard()
+
+    # Keep all your existing code below
+
     self.add_view(TicketPanelView())
     self.add_view(TicketControlView())
     self.add_view(ClosedTicketView())
