@@ -8,7 +8,6 @@ import database
 from discord import app_commands
 
 TOKEN = os.getenv("DISCORD_TOKEN")
-
 intents = discord.Intents.default()
 
 
@@ -23,11 +22,9 @@ class CustomBot(discord.Client):
 
     async def setup_hook(self):
         database.setup_database()
-
         self.add_view(TicketPanelView())
         self.add_view(TicketOpenView())
         self.add_view(TicketClosedView())
-
         await self.tree.sync()
 
 
@@ -41,10 +38,8 @@ bot = CustomBot()
 def get_settings(guild_id):
     with database.get_db() as db:
         return db.execute(
-            """
-            SELECT staff_role_id, log_channel_id, panel_channel_id
-            FROM settings WHERE guild_id = ?
-            """,
+            """SELECT staff_role_id, log_channel_id, panel_channel_id
+            FROM settings WHERE guild_id = ?""",
             (guild_id,)
         ).fetchone()
 
@@ -52,10 +47,8 @@ def get_settings(guild_id):
 def get_ticket(channel_id):
     with database.get_db() as db:
         return db.execute(
-            """
-            SELECT ticket_id, user_id, category, status, claimed_by
-            FROM tickets WHERE channel_id = ?
-            """,
+            """SELECT ticket_id, user_id, category, status, claimed_by
+            FROM tickets WHERE channel_id = ?""",
             (channel_id,)
         ).fetchone()
 
@@ -63,7 +56,6 @@ def get_ticket(channel_id):
 def is_staff(member, settings):
     if not settings or not settings[0]:
         return False
-
     return any(role.id == settings[0] for role in member.roles)
 
 
@@ -76,12 +68,12 @@ def panel_embed():
         title="HANNIBAL SUPPORT",
         description=(
             "Welcome to our support centre.\n\n"
-            "Select a category below to open a private ticket.\n\n"
+            "Select a category from the menu below "
+            "to open a private ticket.\n\n"
             "Please avoid opening unnecessary tickets."
         ),
         color=discord.Color.dark_embed()
     )
-
     embed.set_footer(text="Hannibal • Ticket System")
     return embed
 
@@ -97,7 +89,6 @@ def ticket_embed(ticket_id, category, user):
         ),
         color=discord.Color.blurple()
     )
-
     embed.set_footer(text="Hannibal • Support")
     return embed
 
@@ -129,14 +120,13 @@ class TicketModal(discord.ui.Modal):
         self.add_item(self.details)
 
     async def on_submit(self, interaction):
-
         await interaction.response.defer(ephemeral=True)
 
         guild = interaction.guild
 
         if guild is None:
             await interaction.followup.send(
-                "This command must be used in a server.",
+                "This must be used inside a server.",
                 ephemeral=True
             )
             return
@@ -159,23 +149,20 @@ class TicketModal(discord.ui.Modal):
             )
             return
 
-        # Prevent duplicate open tickets
+        # Prevent duplicate tickets
         with database.get_db() as db:
             existing = db.execute(
-                """
-                SELECT channel_id FROM tickets
+                """SELECT channel_id FROM tickets
                 WHERE guild_id = ? AND user_id = ?
-                AND status = 'open'
-                """,
+                AND status = 'open'""",
                 (guild.id, interaction.user.id)
             ).fetchall()
 
         for row in existing:
-            existing_channel = guild.get_channel(row[0])
-            if existing_channel:
+            channel = guild.get_channel(row[0])
+            if channel:
                 await interaction.followup.send(
-                    f"You already have an open ticket: "
-                    f"{existing_channel.mention}",
+                    f"You already have an open ticket: {channel.mention}",
                     ephemeral=True
                 )
                 return
@@ -197,6 +184,8 @@ class TicketModal(discord.ui.Modal):
             )
         }
 
+        channel = None
+
         try:
             channel = await guild.create_text_channel(
                 name="ticket-creating",
@@ -211,9 +200,7 @@ class TicketModal(discord.ui.Modal):
                 self.category
             )
 
-            await channel.edit(
-                name=f"ticket-{ticket_id:04d}"
-            )
+            await channel.edit(name=f"ticket-{ticket_id:04d}")
 
             embed = ticket_embed(
                 ticket_id,
@@ -234,10 +221,7 @@ class TicketModal(discord.ui.Modal):
             )
 
             await channel.send(
-                content=(
-                    f"{interaction.user.mention} "
-                    f"{staff_role.mention}"
-                ),
+                content=f"{interaction.user.mention} {staff_role.mention}",
                 embed=embed,
                 view=TicketOpenView()
             )
@@ -248,14 +232,21 @@ class TicketModal(discord.ui.Modal):
             )
 
         except discord.Forbidden:
+            if channel:
+                await channel.delete()
             await interaction.followup.send(
-                "Hannibal needs Manage Channels permission "
-                "and access to the ticket channel.",
+                "Hannibal needs Manage Channels permission.",
                 ephemeral=True
             )
 
         except Exception as error:
             print(f"Ticket creation error: {error}")
+
+            if channel:
+                try:
+                    await channel.delete()
+                except discord.HTTPException:
+                    pass
 
             await interaction.followup.send(
                 "Something went wrong creating your ticket.",
@@ -292,7 +283,7 @@ class GeneralSupportSelect(discord.ui.Select):
         ]
 
         super().__init__(
-            placeholder="Choose a support category...",
+            placeholder="General Support • Select a category",
             min_values=1,
             max_values=1,
             options=options,
@@ -300,18 +291,9 @@ class GeneralSupportSelect(discord.ui.Select):
         )
 
     async def callback(self, interaction):
-        category = self.values[0]
-
         await interaction.response.send_modal(
-            TicketModal(category)
+            TicketModal(self.values[0])
         )
-
-
-class GeneralSupportSelectView(discord.ui.View):
-
-    def __init__(self):
-        super().__init__(timeout=180)
-        self.add_item(GeneralSupportSelect())
 
 
 # =========================
@@ -322,56 +304,7 @@ class TicketPanelView(discord.ui.View):
 
     def __init__(self):
         super().__init__(timeout=None)
-
-    @discord.ui.button(
-        label="General Support",
-        emoji="🎫",
-        style=discord.ButtonStyle.primary,
-        custom_id="hannibal:general"
-    )
-    async def general(self, interaction, button):
-
-        await interaction.response.send_message(
-            "Select the type of support you need:",
-            view=GeneralSupportSelectView(),
-            ephemeral=True
-        )
-
-    @discord.ui.button(
-        label="Report",
-        emoji="🚨",
-        style=discord.ButtonStyle.danger,
-        custom_id="hannibal:report"
-    )
-    async def report(self, interaction, button):
-
-        await interaction.response.send_modal(
-            TicketModal("Report")
-        )
-
-    @discord.ui.button(
-        label="Partnership",
-        emoji="🤝",
-        style=discord.ButtonStyle.success,
-        custom_id="hannibal:partnership"
-    )
-    async def partnership(self, interaction, button):
-
-        await interaction.response.send_modal(
-            TicketModal("Partnership")
-        )
-
-    @discord.ui.button(
-        label="Other",
-        emoji="💬",
-        style=discord.ButtonStyle.secondary,
-        custom_id="hannibal:other"
-    )
-    async def other(self, interaction, button):
-
-        await interaction.response.send_modal(
-            TicketModal("Other")
-        )
+        self.add_item(GeneralSupportSelect())
 
 
 # =========================
@@ -410,26 +343,21 @@ class TicketOpenView(discord.ui.View):
 
         if ticket[4]:
             await interaction.response.send_message(
-                f"This ticket has already been claimed by "
-                f"<@{ticket[4]}>.",
+                f"This ticket has already been claimed by <@{ticket[4]}>.",
                 ephemeral=True
             )
             return
 
         with database.get_db() as db:
             db.execute(
-                """
-                UPDATE tickets SET claimed_by = ?
-                WHERE channel_id = ? AND status = 'open'
-                """,
+                """UPDATE tickets SET claimed_by = ?
+                WHERE channel_id = ? AND status = 'open'""",
                 (interaction.user.id, interaction.channel.id)
             )
 
         await interaction.response.send_message(
             embed=discord.Embed(
-                description=(
-                    f"👑 Ticket claimed by {interaction.user.mention}"
-                ),
+                description=f"👑 Ticket claimed by {interaction.user.mention}",
                 color=discord.Color.green()
             )
         )
@@ -462,48 +390,52 @@ class TicketOpenView(discord.ui.View):
             )
             return
 
-        with database.get_db() as db:
-            cursor = db.execute(
-                """
-                UPDATE tickets
-                SET status = 'closed',
+        await interaction.response.defer()
+
+        try:
+            member = interaction.guild.get_member(ticket[1])
+
+            if member:
+                await interaction.channel.set_permissions(
+                    member,
+                    view_channel=True,
+                    send_messages=False,
+                    read_message_history=True
+                )
+
+            with database.get_db() as db:
+                cursor = db.execute(
+                    """UPDATE tickets
+                    SET status = 'closed',
                     closed_at = CURRENT_TIMESTAMP
-                WHERE channel_id = ? AND status = 'open'
-                """,
-                (interaction.channel.id,)
-            )
+                    WHERE channel_id = ? AND status = 'open'""",
+                    (interaction.channel.id,)
+                )
 
             if cursor.rowcount == 0:
-                await interaction.response.send_message(
-                    "This ticket has already been closed.",
+                await interaction.followup.send(
+                    "This ticket is already closed.",
                     ephemeral=True
                 )
                 return
 
-        member = interaction.guild.get_member(ticket[1])
-
-        if member:
-            await interaction.channel.set_permissions(
-                member,
-                view_channel=True,
-                send_messages=False,
-                read_message_history=True
+            await interaction.message.edit(
+                view=TicketClosedView()
             )
 
-        # Replace old buttons so they cannot be clicked again.
-        await interaction.message.edit(
-            view=TicketClosedView()
-        )
-
-        await interaction.response.send_message(
-            embed=discord.Embed(
-                title="Ticket Closed",
-                description=(
-                    f"Ticket closed by {interaction.user.mention}."
-                ),
-                color=discord.Color.red()
+            await interaction.followup.send(
+                embed=discord.Embed(
+                    title="Ticket Closed",
+                    description=f"Ticket closed by {interaction.user.mention}.",
+                    color=discord.Color.red()
+                )
             )
-        )
+
+        except discord.Forbidden:
+            await interaction.followup.send(
+                "Hannibal doesn't have permission to close this ticket.",
+                ephemeral=True
+            )
 
 
 # =========================
@@ -559,20 +491,14 @@ class TicketClosedView(discord.ui.View):
 
         with database.get_db() as db:
             db.execute(
-                """
-                UPDATE tickets
+                """UPDATE tickets
                 SET status = 'open', closed_at = NULL
-                WHERE channel_id = ?
-                """,
+                WHERE channel_id = ?""",
                 (interaction.channel.id,)
             )
 
-        await interaction.message.edit(
+        await interaction.response.edit_message(
             view=TicketOpenView()
-        )
-
-        await interaction.response.send_message(
-            "🔓 Ticket reopened."
         )
 
     @discord.ui.button(
@@ -676,10 +602,7 @@ class TicketClosedView(discord.ui.View):
 # PING COMMAND
 # =========================
 
-@bot.tree.command(
-    name="ping",
-    description="Check bot status"
-)
+@bot.tree.command(name="ping", description="Check bot status")
 async def ping(interaction: discord.Interaction):
 
     embed = discord.Embed(
@@ -695,10 +618,7 @@ async def ping(interaction: discord.Interaction):
 # EMBED COMMAND
 # =========================
 
-@bot.tree.command(
-    name="embed",
-    description="Create a custom embed"
-)
+@bot.tree.command(name="embed", description="Create a custom embed")
 @app_commands.describe(
     title="Embed title",
     description="Embed description",
@@ -775,11 +695,9 @@ async def ticket_setup(
 
     with database.get_db() as db:
         db.execute(
-            """
-            INSERT OR REPLACE INTO settings
+            """INSERT OR REPLACE INTO settings
             (guild_id, staff_role_id, log_channel_id, panel_channel_id)
-            VALUES (?, ?, ?, ?)
-            """,
+            VALUES (?, ?, ?, ?)""",
             (
                 interaction.guild.id,
                 staff_role.id,
@@ -809,15 +727,9 @@ async def ticket_setup_error(interaction, error):
         message = "Ticket setup failed. Check Hannibal's permissions."
 
     if interaction.response.is_done():
-        await interaction.followup.send(
-            message,
-            ephemeral=True
-        )
+        await interaction.followup.send(message, ephemeral=True)
     else:
-        await interaction.response.send_message(
-            message,
-            ephemeral=True
-        )
+        await interaction.response.send_message(message, ephemeral=True)
 
 
 # =========================
