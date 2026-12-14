@@ -1,0 +1,53 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hannibal | Dashboard</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="layout">
+    <aside class="sidebar">
+        <h2 class="logo">HANNIBAL</h2>
+        <p class="subtitle">CONTROL PANEL</p>
+        <nav>
+            <a class="active" href="/">⌂ Overview</a>
+            <a href="/tickets">▤ Tickets</a>
+            <a href="/settings">⚙ Settings</a>
+        </nav>
+    </aside>
+
+    <main class="main">
+        <header>
+            <div>
+                <h1>Dashboard</h1>
+                <p>Welcome to your control panel.</p>
+            </div>
+            <span class="status">● {{ bot_status }}</span>
+        </header>
+
+        <section class="stats">
+            <div class="card">
+                <p>BOT STATUS</p>
+                <h2>{{ bot_status }}</h2>
+            </div>
+            <div class="card">
+                <p>OPEN TICKETS</p>
+                <h2>{{ open_tickets }}</h2>
+            </div>
+            <div class="card">
+                <p>CLOSED TICKETS</p>
+                <h2>{{ closed_tickets }}</h2>
+            </div>
+        </section>
+
+        <section class="welcome card">
+            <h2>Hannibal Control Center</h2>
+            <p>Manage your ticket system from one place.</p>
+        </section>
+    </main>
+</div>
+</body>
+</html>
