@@ -1,1 +1,4 @@
 discord.py>=2.7.0,<3.0
+Flask
+waitress
+requests
