@@ -5,6 +5,7 @@ import re
 import html
 import discord
 import database
+import dashboard
 
 from discord import app_commands
 from discord.ext import tasks
@@ -46,6 +47,9 @@ class CustomBot(discord.Client):
     async def setup_hook(self):
         database.setup_database()
 
+        # Start the web dashboard.
+        dashboard.start_dashboard()
+
         self.add_view(TicketPanelView())
         self.add_view(TicketOpenView())
         self.add_view(TicketClosedView())
@@ -54,6 +58,17 @@ class CustomBot(discord.Client):
 
         if not delete_expired_tickets.is_running():
             delete_expired_tickets.start()
+
+    async def on_ready(self):
+        # Refresh the server list available to the dashboard.
+        dashboard.set_bot_guild_ids(
+            guild.id for guild in self.guilds
+        )
+
+        print(
+            f"Hannibal connected as {self.user}; "
+            "dashboard guild access refreshed."
+        )
 
 
 bot = CustomBot()
@@ -75,7 +90,6 @@ def get_settings(guild_id):
 
 
 def get_staff_roles(guild_id):
-
     with database.get_db() as db:
         rows = db.execute(
             """
@@ -711,7 +725,6 @@ class TicketModal(discord.ui.Modal):
             return
 
         settings = get_settings(guild.id)
-
         staff_role_ids = get_staff_roles(guild.id)
 
         if not staff_role_ids and settings and settings[0]:
@@ -1333,7 +1346,6 @@ class EmbedAppearanceForm(discord.ui.Modal):
 
         data = self.embed_data
 
-        # Validate HEX colour.
         colour_text = data["color"].strip()
 
         if colour_text.startswith("#"):
@@ -1346,7 +1358,6 @@ class EmbedAppearanceForm(discord.ui.Modal):
             )
             return
 
-        # Validate combined embed character limit.
         total_characters = (
             len(data["title"])
             + len(data["description"])
@@ -1362,7 +1373,6 @@ class EmbedAppearanceForm(discord.ui.Modal):
             )
             return
 
-        # Validate image URLs.
         for label, value in (
             ("Thumbnail", self.thumbnail.value),
             ("Main image", self.image.value)
@@ -1379,7 +1389,6 @@ class EmbedAppearanceForm(discord.ui.Modal):
                 )
                 return
 
-        # Create embed.
         embed = discord.Embed(
             title=data["title"],
             description=data["description"],
@@ -1401,7 +1410,6 @@ class EmbedAppearanceForm(discord.ui.Modal):
         if self.image.value.strip():
             embed.set_image(url=self.image.value.strip())
 
-        # Get destination channel.
         guild = interaction.guild
 
         if guild is None:
@@ -1441,8 +1449,23 @@ class EmbedAppearanceForm(discord.ui.Modal):
                 )
                 return
 
-        # Check permissions.
-        permissions = channel.permissions_for(guild.me)
+        # Safely retrieve Hannibal's member object.
+        bot_member = guild.get_member(bot.user.id)
+
+        if bot_member is None:
+            try:
+                bot_member = await guild.fetch_member(bot.user.id)
+            except discord.HTTPException:
+                bot_member = None
+
+        if bot_member is None:
+            await interaction.response.send_message(
+                "Hannibal could not verify its server permissions.",
+                ephemeral=True
+            )
+            return
+
+        permissions = channel.permissions_for(bot_member)
 
         if not permissions.send_messages or not permissions.embed_links:
             await interaction.response.send_message(
