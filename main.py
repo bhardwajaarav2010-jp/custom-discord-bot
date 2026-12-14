@@ -106,7 +106,6 @@ def is_staff(member, settings):
 
     role_ids = get_staff_roles(member.guild.id)
 
-    # Backward compatibility with the old single-role setting.
     if not role_ids and settings[0]:
         role_ids = [settings[0]]
 
@@ -735,8 +734,6 @@ class TicketModal(discord.ui.Modal):
             )
             return
 
-        # MAXIMUM 3 OPEN TICKETS
-
         with database.get_db() as db:
             existing = db.execute(
                 """
@@ -782,7 +779,6 @@ class TicketModal(discord.ui.Modal):
             )
         }
 
-        # Give every configured staff role access.
         for role in staff_roles:
 
             overwrites[role] = discord.PermissionOverwrite(
@@ -1297,65 +1293,326 @@ async def ping(interaction: discord.Interaction):
 
 
 # =========================
-# EMBED
+# PROFESSIONAL EMBED BUILDER
 # =========================
+
+class EmbedAppearanceForm(discord.ui.Modal):
+
+    def __init__(self, embed_data):
+
+        super().__init__(title="Hannibal | Embed Appearance")
+
+        self.embed_data = embed_data
+
+        self.thumbnail = discord.ui.TextInput(
+            label="Thumbnail URL",
+            placeholder="https://example.com/thumbnail.png",
+            required=False,
+            max_length=500
+        )
+
+        self.image = discord.ui.TextInput(
+            label="Main Image URL",
+            placeholder="https://example.com/image.png",
+            required=False,
+            max_length=500
+        )
+
+        self.channel = discord.ui.TextInput(
+            label="Destination Channel",
+            placeholder="Leave blank or enter #channel / channel ID",
+            required=False,
+            max_length=100
+        )
+
+        self.add_item(self.thumbnail)
+        self.add_item(self.image)
+        self.add_item(self.channel)
+
+    async def on_submit(self, interaction):
+
+        data = self.embed_data
+
+        # Validate HEX colour.
+        colour_text = data["color"].strip()
+
+        if colour_text.startswith("#"):
+            colour_text = colour_text[1:]
+
+        if not re.fullmatch(r"[0-9a-fA-F]{6}", colour_text):
+            await interaction.response.send_message(
+                "Invalid HEX colour. Example: `#5865F2`.",
+                ephemeral=True
+            )
+            return
+
+        # Validate combined embed character limit.
+        total_characters = (
+            len(data["title"])
+            + len(data["description"])
+            + len(data["footer"])
+            + len(data["author"])
+        )
+
+        if total_characters > 6000:
+            await interaction.response.send_message(
+                "Your embed exceeds Discord's 6000-character total limit. "
+                "Shorten the title, description, footer or author.",
+                ephemeral=True
+            )
+            return
+
+        # Validate image URLs.
+        for label, value in (
+            ("Thumbnail", self.thumbnail.value),
+            ("Main image", self.image.value)
+        ):
+
+            if value.strip() and not re.match(
+                r"^https?://",
+                value.strip(),
+                re.IGNORECASE
+            ):
+                await interaction.response.send_message(
+                    f"{label} URL must begin with `https://` or `http://`.",
+                    ephemeral=True
+                )
+                return
+
+        # Create embed.
+        embed = discord.Embed(
+            title=data["title"],
+            description=data["description"],
+            color=discord.Color(int(colour_text, 16)),
+            timestamp=discord.utils.utcnow()
+        )
+
+        if data["footer"]:
+            embed.set_footer(text=data["footer"])
+        else:
+            embed.set_footer(text="Hannibal • Custom Bot")
+
+        if data["author"]:
+            embed.set_author(name=data["author"])
+
+        if self.thumbnail.value.strip():
+            embed.set_thumbnail(url=self.thumbnail.value.strip())
+
+        if self.image.value.strip():
+            embed.set_image(url=self.image.value.strip())
+
+        # Get destination channel.
+        guild = interaction.guild
+
+        if guild is None:
+            await interaction.response.send_message(
+                "This command must be used inside a server.",
+                ephemeral=True
+            )
+            return
+
+        channel = interaction.channel
+        channel_input = self.channel.value.strip()
+
+        if channel_input:
+
+            match = re.fullmatch(
+                r"(?:<#(\d+)>|(\d+))",
+                channel_input
+            )
+
+            if not match:
+                await interaction.response.send_message(
+                    "Invalid channel. Enter a channel mention or channel ID.",
+                    ephemeral=True
+                )
+                return
+
+            channel_id = int(match.group(1) or match.group(2))
+            channel = guild.get_channel(channel_id)
+
+            if channel is None or not isinstance(
+                channel,
+                (discord.TextChannel, discord.Thread)
+            ):
+                await interaction.response.send_message(
+                    "I couldn't find a valid text channel in this server.",
+                    ephemeral=True
+                )
+                return
+
+        # Check permissions.
+        permissions = channel.permissions_for(guild.me)
+
+        if not permissions.send_messages or not permissions.embed_links:
+            await interaction.response.send_message(
+                "Hannibal needs Send Messages and Embed Links permissions "
+                f"in {channel.mention}.",
+                ephemeral=True
+            )
+            return
+
+        try:
+
+            await channel.send(embed=embed)
+
+            await interaction.response.send_message(
+                f"✅ Your embed has been published in {channel.mention}.",
+                ephemeral=True
+            )
+
+        except discord.Forbidden:
+
+            await interaction.response.send_message(
+                "Hannibal doesn't have permission to publish the embed there.",
+                ephemeral=True
+            )
+
+        except discord.HTTPException as error:
+
+            print(f"Embed publishing error: {error}")
+
+            await interaction.response.send_message(
+                "Discord couldn't publish the embed. Check your content and image URLs.",
+                ephemeral=True
+            )
+
+
+class EmbedContinueView(discord.ui.View):
+
+    def __init__(self, embed_data, owner_id):
+
+        super().__init__(timeout=180)
+
+        self.embed_data = embed_data
+        self.owner_id = owner_id
+
+    async def interaction_check(self, interaction):
+
+        if interaction.user.id != self.owner_id:
+            await interaction.response.send_message(
+                "This embed builder belongs to someone else.",
+                ephemeral=True
+            )
+            return False
+
+        return True
+
+    @discord.ui.button(
+        label="Continue to Appearance",
+        emoji="➡️",
+        style=discord.ButtonStyle.primary
+    )
+    async def continue_button(self, interaction, button):
+
+        await interaction.response.send_modal(
+            EmbedAppearanceForm(self.embed_data)
+        )
+
+
+class EmbedMainForm(discord.ui.Modal):
+
+    def __init__(self):
+
+        super().__init__(title="Hannibal | Embed Builder")
+
+        self.embed_title = discord.ui.TextInput(
+            label="Embed Title",
+            placeholder="Enter your embed title...",
+            max_length=256,
+            required=True
+        )
+
+        self.description = discord.ui.TextInput(
+            label="Description",
+            placeholder="Write your embed content here...",
+            style=discord.TextStyle.paragraph,
+            max_length=4000,
+            required=True
+        )
+
+        self.color = discord.ui.TextInput(
+            label="Embed Colour (HEX)",
+            placeholder="#5865F2",
+            default="#5865F2",
+            max_length=7,
+            required=True
+        )
+
+        self.footer = discord.ui.TextInput(
+            label="Footer",
+            placeholder="Hannibal • Custom Bot",
+            max_length=2048,
+            required=False
+        )
+
+        self.author = discord.ui.TextInput(
+            label="Author Name",
+            placeholder="Optional author name",
+            max_length=256,
+            required=False
+        )
+
+        self.add_item(self.embed_title)
+        self.add_item(self.description)
+        self.add_item(self.color)
+        self.add_item(self.footer)
+        self.add_item(self.author)
+
+    async def on_submit(self, interaction):
+
+        embed_data = {
+            "title": self.embed_title.value,
+            "description": self.description.value,
+            "color": self.color.value,
+            "footer": self.footer.value,
+            "author": self.author.value
+        }
+
+        await interaction.response.send_message(
+            "### Embed Details Saved\n"
+            "Your main embed details have been saved.\n\n"
+            "Press the button below to configure images and the destination channel.",
+            view=EmbedContinueView(
+                embed_data,
+                interaction.user.id
+            ),
+            ephemeral=True
+        )
+
 
 @bot.tree.command(
     name="embed",
-    description="Create a custom embed"
+    description="Create a professional custom embed"
 )
-@app_commands.describe(
-    title="Embed title",
-    description="Embed description",
-    color="HEX colour",
-    thumbnail="Thumbnail image URL",
-    image="Large banner image URL",
-    footer="Custom footer text",
-    author="Author name"
-)
-async def create_embed(
-    interaction: discord.Interaction,
-    title: str,
-    description: str,
-    color: str = "#5865F2",
-    thumbnail: str = None,
-    image: str = None,
-    footer: str = "Hannibal • Custom Bot",
-    author: str = None
-):
+@app_commands.checks.has_permissions(manage_messages=True)
+async def create_embed(interaction: discord.Interaction):
 
-    try:
-        embed_color = discord.Color(
-            int(color.replace("#", ""), 16)
-        )
-
-    except ValueError:
-        await interaction.response.send_message(
-            "Invalid HEX colour! Example: #5865F2",
-            ephemeral=True
-        )
-        return
-
-    embed = discord.Embed(
-        title=title,
-        description=description,
-        color=embed_color,
-        timestamp=discord.utils.utcnow()
+    await interaction.response.send_modal(
+        EmbedMainForm()
     )
 
-    if thumbnail:
-        embed.set_thumbnail(url=thumbnail)
 
-    if image:
-        embed.set_image(url=image)
+@create_embed.error
+async def create_embed_error(interaction, error):
 
-    if footer:
-        embed.set_footer(text=footer)
+    if isinstance(error, app_commands.MissingPermissions):
+        message = "You need Manage Messages permission to create embeds."
 
-    if author:
-        embed.set_author(name=author)
+    else:
+        print(f"Embed command error: {error}")
+        message = "Something went wrong opening the embed builder."
 
-    await interaction.response.send_message(embed=embed)
+    if interaction.response.is_done():
+        await interaction.followup.send(
+            message,
+            ephemeral=True
+        )
+    else:
+        await interaction.response.send_message(
+            message,
+            ephemeral=True
+        )
 
 
 # =========================
@@ -1374,11 +1631,16 @@ class StaffRoleSelect(discord.ui.RoleSelect):
     async def callback(self, interaction):
 
         view = self.view
-        view.selected_roles = list(self.values)
+
+        view.selected_roles = [
+            role for role in self.values
+            if role != interaction.guild.default_role
+            and not role.managed
+        ]
 
         await interaction.response.edit_message(
             content=(
-                f"Selected **{len(self.values)} staff roles**.\n"
+                f"Selected **{len(view.selected_roles)} staff roles**.\n"
                 "Press Confirm to save them."
             ),
             view=view
@@ -1401,7 +1663,7 @@ class StaffRoleSetupView(discord.ui.View):
 
         if not self.selected_roles:
             await interaction.response.send_message(
-                "Select at least one staff role first.",
+                "Select at least one valid staff role first.",
                 ephemeral=True
             )
             return
@@ -1429,7 +1691,6 @@ class StaffRoleSetupView(discord.ui.View):
                 ]
             )
 
-            # Preserve compatibility with the original settings table.
             db.execute(
                 """
                 UPDATE settings
@@ -1496,8 +1757,6 @@ async def ticket_setup(
         ephemeral=True
     )
 
-    # The role picker is the first step.
-    # Panel publication happens after the roles are confirmed.
     await interaction.followup.send(
         "After confirming your roles, run `/ticket-publish` to publish the panel.",
         ephemeral=True
