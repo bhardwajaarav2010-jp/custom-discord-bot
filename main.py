@@ -12,6 +12,25 @@ from discord.ext import tasks
 TOKEN = os.getenv("DISCORD_TOKEN")
 intents = discord.Intents.default()
 
+GIF_URL = "https://static2.klipy.com/ii/d6b0ce929193df3c242ac34b5654d2ce/ac/10/gZsQEPqV.gif"
+
+
+# =========================
+# CHANNEL NAME HELPERS
+# =========================
+
+def clean_channel_name(value):
+    value = re.sub(r"[^a-z0-9_-]+", "-", value.lower())
+    value = value.strip("-_")
+    return value[:45] or "user"
+
+
+def claimed_channel_name(opener, claimer):
+    opener_name = clean_channel_name(opener.name)
+    claimer_name = clean_channel_name(claimer.display_name)
+
+    return f"{opener_name}-{claimer_name}"[:100]
+
 
 # =========================
 # BOT
@@ -166,6 +185,9 @@ def panel_embed():
     )
 
     embed.set_footer(text="Made By Liebert")
+
+    # GIF displayed at the bottom of the panel embed
+    embed.set_image(url=GIF_URL)
 
     return embed
 
@@ -726,7 +748,7 @@ class TicketModal(discord.ui.Modal):
             return
 
         # =========================
-        # TICKET CHANNEL PERMISSIONS
+        # CHANNEL PERMISSIONS
         # =========================
 
         overwrites = {
@@ -752,18 +774,8 @@ class TicketModal(discord.ui.Modal):
 
         try:
 
-            # =========================
-            # CHANNEL NAME = USERNAME
-            # =========================
-
-            username = re.sub(
-                r"[^a-z0-9_-]",
-                "",
-                interaction.user.name.lower()
-            )[:100]
-
-            if not username:
-                username = f"user-{interaction.user.id}"
+            # Initial channel name is the ticket opener's username
+            username = clean_channel_name(interaction.user.name)
 
             channel = await guild.create_text_channel(
                 name=username,
@@ -907,7 +919,6 @@ class TicketPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    # GENERAL SUPPORT - RED
     @discord.ui.button(
         label="General Support",
         emoji="🎫",
@@ -920,7 +931,6 @@ class TicketPanelView(discord.ui.View):
             TicketModal("general")
         )
 
-    # CREW SIGNUP - BLUE
     @discord.ui.button(
         label="Crew Signup",
         emoji="⚔️",
@@ -933,7 +943,6 @@ class TicketPanelView(discord.ui.View):
             TicketModal("crew")
         )
 
-    # PARTNERSHIP - GREEN
     @discord.ui.button(
         label="Partnership",
         emoji="🤝",
@@ -989,6 +998,50 @@ class TicketOpenView(discord.ui.View):
             )
             return
 
+        # Find the ticket opener
+        opener = interaction.guild.get_member(ticket[1])
+
+        if opener is None:
+            try:
+                opener = await interaction.guild.fetch_member(ticket[1])
+            except discord.NotFound:
+                opener = None
+
+        if opener is None:
+            await interaction.response.send_message(
+                "Could not find the ticket creator.",
+                ephemeral=True
+            )
+            return
+
+        # Rename channel: opener username + claimer display name
+        new_name = claimed_channel_name(
+            opener,
+            interaction.user
+        )
+
+        try:
+            await interaction.channel.edit(
+                name=new_name,
+                reason=f"Ticket claimed by {interaction.user}"
+            )
+
+        except discord.Forbidden:
+            await interaction.response.send_message(
+                "Hannibal needs Manage Channels permission to rename this ticket.",
+                ephemeral=True
+            )
+            return
+
+        except discord.HTTPException as error:
+            print(f"Channel rename error: {error}")
+
+            await interaction.response.send_message(
+                "Could not rename this ticket channel.",
+                ephemeral=True
+            )
+            return
+
         with database.get_db() as db:
             db.execute(
                 """
@@ -1000,7 +1053,12 @@ class TicketOpenView(discord.ui.View):
 
         await interaction.response.send_message(
             embed=discord.Embed(
-                description=f"👑 Ticket claimed by {interaction.user.mention}",
+                title="Ticket Claimed",
+                description=(
+                    f"👑 **Ticket Owner:** {opener.mention}\n"
+                    f"**Claimed By:** {interaction.user.mention}\n\n"
+                    f"**Channel renamed to:** `{new_name}`"
+                ),
                 color=discord.Color.green()
             )
         )
