@@ -19,29 +19,36 @@ bot = CustomBot()
 
 @bot.event
 async def on_ready():
-    print(f"Bot online: {bot.user}")
+    print(f"Hannibal online: {bot.user}")
 
 @bot.tree.command(name="ping", description="Check bot status")
 async def ping(interaction: discord.Interaction):
-    await interaction.response.send_message(
-        embed=discord.Embed(
-            title="Pong!",
-            description="The bot is online and working.",
-            color=discord.Color.green()
-        )
+    embed = discord.Embed(
+        title="Pong!",
+        description="Hannibal is online and operational.",
+        color=discord.Color.green()
     )
+    await interaction.response.send_message(embed=embed)
 
-@bot.tree.command(name="embed", description="Create a beautiful embed")
+@bot.tree.command(name="embed", description="Create a custom embed")
 @app_commands.describe(
     title="Embed title",
     description="Embed description",
-    color="Hex colour, e.g. #FF0000"
+    color="HEX colour",
+    thumbnail="Thumbnail image URL",
+    image="Large banner image URL",
+    footer="Custom footer text",
+    author="Author name"
 )
 async def create_embed(
     interaction: discord.Interaction,
     title: str,
     description: str,
-    color: str = "#5865F2"
+    color: str = "#5865F2",
+    thumbnail: str = None,
+    image: str = None,
+    footer: str = "Hannibal • Custom Bot",
+    author: str = None
 ):
     try:
         embed_color = discord.Color(
@@ -49,7 +56,7 @@ async def create_embed(
         )
     except ValueError:
         await interaction.response.send_message(
-            "Invalid hex colour!",
+            "Invalid HEX colour! Example: #5865F2",
             ephemeral=True
         )
         return
@@ -57,14 +64,25 @@ async def create_embed(
     embed = discord.Embed(
         title=title,
         description=description,
-        color=embed_color
+        color=embed_color,
+        timestamp=discord.utils.utcnow()
     )
 
-    embed.set_footer(text="Custom Bot")
+    if thumbnail:
+        embed.set_thumbnail(url=thumbnail)
+
+    if image:
+        embed.set_image(url=image)
+
+    if footer:
+        embed.set_footer(text=footer)
+
+    if author:
+        embed.set_author(name=author)
 
     await interaction.response.send_message(embed=embed)
 
 if not TOKEN:
-    raise RuntimeError("DISCORD_TOKEN environment variable is missing")
+    raise RuntimeError("DISCORD_TOKEN is missing")
 
 bot.run(TOKEN)
