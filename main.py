@@ -161,7 +161,7 @@ def panel_embed():
             "**Support:**\n"
             "Any support regarding doubts, questions or other stuff can be added here."
         ),
-        color=discord.Color.dark_embed()
+        color=discord.Color(0xDEDEDE)
     )
 
     embed.set_footer(text="Made By Liebert")
@@ -171,6 +171,14 @@ def panel_embed():
 
 def ticket_embed(ticket_id, category, user):
 
+    category_colours = {
+        "Claim Role": 0xED4245,
+        "Report/Appeal": 0xED4245,
+        "Other Support": 0xED4245,
+        "Crew Signup": 0x5865F2,
+        "Partnership": 0x57F287
+    }
+
     embed = discord.Embed(
         title=f"Ticket #{ticket_id:04d}",
         description=(
@@ -179,7 +187,7 @@ def ticket_embed(ticket_id, category, user):
             f"**Status:** Open\n\n"
             "Our staff will assist you shortly."
         ),
-        color=discord.Color.blurple()
+        color=category_colours.get(category, 0xDEDEDE)
     )
 
     embed.set_footer(text="Hannibal • Support")
