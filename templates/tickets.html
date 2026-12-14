@@ -1,0 +1,61 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Hannibal | Tickets</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="layout">
+    <aside class="sidebar">
+        <h2 class="logo">HANNIBAL</h2>
+        <p class="subtitle">CONTROL PANEL</p>
+        <nav>
+            <a href="/">⌂ Overview</a>
+            <a class="active" href="/tickets">▤ Tickets</a>
+            <a href="/settings">⚙ Settings</a>
+        </nav>
+    </aside>
+
+    <main class="main">
+        <header>
+            <div>
+                <h1>Tickets</h1>
+                <p>View your ticket records.</p>
+            </div>
+        </header>
+
+        <section class="card table-container">
+            <table>
+                <thead>
+                    <tr>
+                        <th>ID</th>
+                        <th>OWNER ID</th>
+                        <th>CATEGORY</th>
+                        <th>STATUS</th>
+                        <th>CLAIMED BY</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for ticket in tickets %}
+                    <tr>
+                        <td>#{{ ticket[0] }}</td>
+                        <td>{{ ticket[1] }}</td>
+                        <td>{{ ticket[2] }}</td>
+                        <td>{{ ticket[3] }}</td>
+                        <td>{{ ticket[4] or "Unclaimed" }}</td>
+                    </tr>
+                    {% else %}
+                    <tr>
+                        <td colspan="5">No tickets found.</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </section>
+    </main>
+</div>
+</body>
+</html>
