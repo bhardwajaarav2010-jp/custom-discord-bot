@@ -12,6 +12,10 @@ TOKEN = os.getenv("DISCORD_TOKEN")
 intents = discord.Intents.default()
 
 
+# =========================
+# BOT
+# =========================
+
 class CustomBot(discord.Client):
     def __init__(self):
         super().__init__(intents=intents)
@@ -30,15 +34,17 @@ class CustomBot(discord.Client):
 bot = CustomBot()
 
 
-# -------------------------
+# =========================
 # DATABASE HELPERS
-# -------------------------
+# =========================
 
 def get_settings(guild_id):
     with database.get_db() as db:
         return db.execute(
-            "SELECT staff_role_id, log_channel_id, panel_channel_id "
-            "FROM settings WHERE guild_id = ?",
+            """
+            SELECT staff_role_id, log_channel_id, panel_channel_id
+            FROM settings WHERE guild_id = ?
+            """,
             (guild_id,)
         ).fetchone()
 
@@ -46,8 +52,10 @@ def get_settings(guild_id):
 def get_ticket(channel_id):
     with database.get_db() as db:
         return db.execute(
-            "SELECT ticket_id, user_id, category, status, claimed_by "
-            "FROM tickets WHERE channel_id = ?",
+            """
+            SELECT ticket_id, user_id, category, status, claimed_by
+            FROM tickets WHERE channel_id = ?
+            """,
             (channel_id,)
         ).fetchone()
 
@@ -59,9 +67,9 @@ def is_staff(member, settings):
     return any(role.id == settings[0] for role in member.roles)
 
 
-# -------------------------
-# TICKET EMBEDS
-# -------------------------
+# =========================
+# EMBEDS
+# =========================
 
 def panel_embed():
     embed = discord.Embed(
@@ -94,9 +102,9 @@ def ticket_embed(ticket_id, category, user):
     return embed
 
 
-# -------------------------
-# TICKET CREATION MODAL
-# -------------------------
+# =========================
+# TICKET MODAL
+# =========================
 
 class TicketModal(discord.ui.Modal):
 
@@ -125,6 +133,14 @@ class TicketModal(discord.ui.Modal):
         await interaction.response.defer(ephemeral=True)
 
         guild = interaction.guild
+
+        if guild is None:
+            await interaction.followup.send(
+                "This command must be used in a server.",
+                ephemeral=True
+            )
+            return
+
         settings = get_settings(guild.id)
 
         if not settings or not settings[0]:
@@ -142,6 +158,27 @@ class TicketModal(discord.ui.Modal):
                 ephemeral=True
             )
             return
+
+        # Prevent duplicate open tickets
+        with database.get_db() as db:
+            existing = db.execute(
+                """
+                SELECT channel_id FROM tickets
+                WHERE guild_id = ? AND user_id = ?
+                AND status = 'open'
+                """,
+                (guild.id, interaction.user.id)
+            ).fetchall()
+
+        for row in existing:
+            existing_channel = guild.get_channel(row[0])
+            if existing_channel:
+                await interaction.followup.send(
+                    f"You already have an open ticket: "
+                    f"{existing_channel.mention}",
+                    ephemeral=True
+                )
+                return
 
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(
@@ -168,6 +205,7 @@ class TicketModal(discord.ui.Modal):
             )
 
             ticket_id = database.create_ticket(
+                guild.id,
                 interaction.user.id,
                 channel.id,
                 self.category
@@ -196,7 +234,10 @@ class TicketModal(discord.ui.Modal):
             )
 
             await channel.send(
-                content=f"{interaction.user.mention} {staff_role.mention}",
+                content=(
+                    f"{interaction.user.mention} "
+                    f"{staff_role.mention}"
+                ),
                 embed=embed,
                 view=TicketOpenView()
             )
@@ -208,8 +249,8 @@ class TicketModal(discord.ui.Modal):
 
         except discord.Forbidden:
             await interaction.followup.send(
-                "Hannibal needs Manage Channels and permission to view "
-                "and send messages in the ticket.",
+                "Hannibal needs Manage Channels permission "
+                "and access to the ticket channel.",
                 ephemeral=True
             )
 
@@ -222,9 +263,60 @@ class TicketModal(discord.ui.Modal):
             )
 
 
-# -------------------------
-# TICKET CATEGORY PANEL
-# -------------------------
+# =========================
+# GENERAL SUPPORT DROPDOWN
+# =========================
+
+class GeneralSupportSelect(discord.ui.Select):
+
+    def __init__(self):
+        options = [
+            discord.SelectOption(
+                label="Claim Role",
+                description="Request a specific server role.",
+                emoji="👑",
+                value="Claim Role"
+            ),
+            discord.SelectOption(
+                label="Report/Appeal",
+                description="Report a user or appeal moderation.",
+                emoji="🚨",
+                value="Report/Appeal"
+            ),
+            discord.SelectOption(
+                label="Other Support",
+                description="Get help with other questions.",
+                emoji="💬",
+                value="Other Support"
+            )
+        ]
+
+        super().__init__(
+            placeholder="Choose a support category...",
+            min_values=1,
+            max_values=1,
+            options=options,
+            custom_id="hannibal:general_select"
+        )
+
+    async def callback(self, interaction):
+        category = self.values[0]
+
+        await interaction.response.send_modal(
+            TicketModal(category)
+        )
+
+
+class GeneralSupportSelectView(discord.ui.View):
+
+    def __init__(self):
+        super().__init__(timeout=180)
+        self.add_item(GeneralSupportSelect())
+
+
+# =========================
+# TICKET PANEL
+# =========================
 
 class TicketPanelView(discord.ui.View):
 
@@ -238,8 +330,11 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:general"
     )
     async def general(self, interaction, button):
-        await interaction.response.send_modal(
-            TicketModal("General Support")
+
+        await interaction.response.send_message(
+            "Select the type of support you need:",
+            view=GeneralSupportSelectView(),
+            ephemeral=True
         )
 
     @discord.ui.button(
@@ -249,6 +344,7 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:report"
     )
     async def report(self, interaction, button):
+
         await interaction.response.send_modal(
             TicketModal("Report")
         )
@@ -260,6 +356,7 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:partnership"
     )
     async def partnership(self, interaction, button):
+
         await interaction.response.send_modal(
             TicketModal("Partnership")
         )
@@ -271,14 +368,15 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:other"
     )
     async def other(self, interaction, button):
+
         await interaction.response.send_modal(
             TicketModal("Other")
         )
 
 
-# -------------------------
+# =========================
 # OPEN TICKET CONTROLS
-# -------------------------
+# =========================
 
 class TicketOpenView(discord.ui.View):
 
@@ -310,15 +408,28 @@ class TicketOpenView(discord.ui.View):
             )
             return
 
+        if ticket[4]:
+            await interaction.response.send_message(
+                f"This ticket has already been claimed by "
+                f"<@{ticket[4]}>.",
+                ephemeral=True
+            )
+            return
+
         with database.get_db() as db:
             db.execute(
-                "UPDATE tickets SET claimed_by = ? WHERE channel_id = ?",
+                """
+                UPDATE tickets SET claimed_by = ?
+                WHERE channel_id = ? AND status = 'open'
+                """,
                 (interaction.user.id, interaction.channel.id)
             )
 
         await interaction.response.send_message(
             embed=discord.Embed(
-                description=f"👑 Ticket claimed by {interaction.user.mention}",
+                description=(
+                    f"👑 Ticket claimed by {interaction.user.mention}"
+                ),
                 color=discord.Color.green()
             )
         )
@@ -341,8 +452,9 @@ class TicketOpenView(discord.ui.View):
             )
             return
 
-        if interaction.user.id != ticket[1] and not is_staff(
-            interaction.user, settings
+        if (
+            interaction.user.id != ticket[1]
+            and not is_staff(interaction.user, settings)
         ):
             await interaction.response.send_message(
                 "Only the ticket owner or staff can close this ticket.",
@@ -351,31 +463,52 @@ class TicketOpenView(discord.ui.View):
             return
 
         with database.get_db() as db:
-            db.execute(
-                "UPDATE tickets SET status = 'closed', "
-                "closed_at = CURRENT_TIMESTAMP WHERE channel_id = ?",
+            cursor = db.execute(
+                """
+                UPDATE tickets
+                SET status = 'closed',
+                    closed_at = CURRENT_TIMESTAMP
+                WHERE channel_id = ? AND status = 'open'
+                """,
                 (interaction.channel.id,)
             )
 
-        await interaction.channel.set_permissions(
-            interaction.guild.get_member(ticket[1]),
-            view_channel=True,
-            send_messages=False
+            if cursor.rowcount == 0:
+                await interaction.response.send_message(
+                    "This ticket has already been closed.",
+                    ephemeral=True
+                )
+                return
+
+        member = interaction.guild.get_member(ticket[1])
+
+        if member:
+            await interaction.channel.set_permissions(
+                member,
+                view_channel=True,
+                send_messages=False,
+                read_message_history=True
+            )
+
+        # Replace old buttons so they cannot be clicked again.
+        await interaction.message.edit(
+            view=TicketClosedView()
         )
 
         await interaction.response.send_message(
             embed=discord.Embed(
                 title="Ticket Closed",
-                description="This ticket has been closed.",
+                description=(
+                    f"Ticket closed by {interaction.user.mention}."
+                ),
                 color=discord.Color.red()
-            ),
-            view=TicketClosedView()
+            )
         )
 
 
-# -------------------------
+# =========================
 # CLOSED TICKET CONTROLS
-# -------------------------
+# =========================
 
 class TicketClosedView(discord.ui.View):
 
@@ -409,24 +542,37 @@ class TicketClosedView(discord.ui.View):
 
         member = interaction.guild.get_member(ticket[1])
 
+        if member is None:
+            try:
+                member = await interaction.guild.fetch_member(ticket[1])
+            except discord.NotFound:
+                member = None
+
         if member:
             await interaction.channel.set_permissions(
                 member,
                 view_channel=True,
                 send_messages=True,
-                read_message_history=True
+                read_message_history=True,
+                attach_files=True
             )
 
         with database.get_db() as db:
             db.execute(
-                "UPDATE tickets SET status = 'open', "
-                "closed_at = NULL WHERE channel_id = ?",
+                """
+                UPDATE tickets
+                SET status = 'open', closed_at = NULL
+                WHERE channel_id = ?
+                """,
                 (interaction.channel.id,)
             )
 
-        await interaction.response.send_message(
-            "🔓 Ticket reopened.",
+        await interaction.message.edit(
             view=TicketOpenView()
+        )
+
+        await interaction.response.send_message(
+            "🔓 Ticket reopened."
         )
 
     @discord.ui.button(
@@ -456,12 +602,21 @@ class TicketClosedView(discord.ui.View):
         ):
             content = html.escape(message.content or "")
             author = html.escape(str(message.author))
+
+            attachments = "".join(
+                f'<p><a href="{html.escape(a.url, quote=True)}">'
+                f'{html.escape(a.filename)}</a></p>'
+                for a in message.attachments
+            )
+
             messages.append(
-                f"<p><b>{author}</b>: {content}</p>"
+                f"<p><b>{author}</b>: {content}</p>{attachments}"
             )
 
         document = (
-            "<html><body><h1>Hannibal Ticket Transcript</h1>"
+            "<html><head><meta charset='UTF-8'>"
+            "<title>Hannibal Transcript</title></head>"
+            "<body><h1>Hannibal Ticket Transcript</h1>"
             + "".join(messages)
             + "</body></html>"
         )
@@ -475,18 +630,18 @@ class TicketClosedView(discord.ui.View):
 
         if log_channel is None:
             await interaction.followup.send(
-                "Transcript log channel is not configured or accessible.",
+                "Transcript log channel is not configured.",
                 ephemeral=True
             )
             return
 
         await log_channel.send(
-            content=f"Transcript: {interaction.channel.name}",
+            content=f"📄 Transcript: {interaction.channel.name}",
             file=file
         )
 
         await interaction.followup.send(
-            "Transcript generated and sent to the log channel.",
+            "Transcript generated successfully.",
             ephemeral=True
         )
 
@@ -517,16 +672,14 @@ class TicketClosedView(discord.ui.View):
         )
 
 
-# -------------------------
-# EXISTING COMMANDS
-# -------------------------
+# =========================
+# PING COMMAND
+# =========================
 
-@bot.event
-async def on_ready():
-    print(f"Hannibal online: {bot.user}")
-
-
-@bot.tree.command(name="ping", description="Check bot status")
+@bot.tree.command(
+    name="ping",
+    description="Check bot status"
+)
 async def ping(interaction: discord.Interaction):
 
     embed = discord.Embed(
@@ -538,7 +691,14 @@ async def ping(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
-@bot.tree.command(name="embed", description="Create a custom embed")
+# =========================
+# EMBED COMMAND
+# =========================
+
+@bot.tree.command(
+    name="embed",
+    description="Create a custom embed"
+)
 @app_commands.describe(
     title="Embed title",
     description="Embed description",
@@ -592,9 +752,9 @@ async def create_embed(
     await interaction.response.send_message(embed=embed)
 
 
-# -------------------------
-# TICKET SETUP COMMAND
-# -------------------------
+# =========================
+# TICKET SETUP
+# =========================
 
 @bot.tree.command(
     name="ticket-setup",
@@ -603,7 +763,7 @@ async def create_embed(
 @app_commands.describe(
     staff_role="Role allowed to manage tickets",
     log_channel="Channel for ticket transcripts",
-    panel_channel="Channel where the ticket panel will appear"
+    panel_channel="Channel where the panel will appear"
 )
 @app_commands.checks.has_permissions(administrator=True)
 async def ticket_setup(
@@ -614,16 +774,19 @@ async def ticket_setup(
 ):
 
     with database.get_db() as db:
-        db.execute("""
+        db.execute(
+            """
             INSERT OR REPLACE INTO settings
             (guild_id, staff_role_id, log_channel_id, panel_channel_id)
             VALUES (?, ?, ?, ?)
-        """, (
-            interaction.guild.id,
-            staff_role.id,
-            log_channel.id,
-            panel_channel.id
-        ))
+            """,
+            (
+                interaction.guild.id,
+                staff_role.id,
+                log_channel.id,
+                panel_channel.id
+            )
+        )
 
     await panel_channel.send(
         embed=panel_embed(),
@@ -636,20 +799,20 @@ async def ticket_setup(
     )
 
 
-# -------------------------
-# ERROR HANDLING
-# -------------------------
-
 @ticket_setup.error
 async def ticket_setup_error(interaction, error):
 
     if isinstance(error, app_commands.MissingPermissions):
         message = "You need Administrator permission."
     else:
+        print(f"Ticket setup error: {error}")
         message = "Ticket setup failed. Check Hannibal's permissions."
 
     if interaction.response.is_done():
-        await interaction.followup.send(message, ephemeral=True)
+        await interaction.followup.send(
+            message,
+            ephemeral=True
+        )
     else:
         await interaction.response.send_message(
             message,
@@ -657,9 +820,9 @@ async def ticket_setup_error(interaction, error):
         )
 
 
-# -------------------------
+# =========================
 # START BOT
-# -------------------------
+# =========================
 
 if not TOKEN:
     raise RuntimeError("DISCORD_TOKEN is missing")
