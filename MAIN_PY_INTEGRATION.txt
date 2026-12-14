@@ -1,0 +1,63 @@
+# HANNIBAL MAIN.PY INTEGRATION
+# Keep the rest of your current main.py exactly as it is.
+# Make these two small changes.
+
+# CHANGE 1:
+# In CustomBot.setup_hook(), immediately after database.setup_database(), add:
+#
+#        import dashboard
+#        dashboard.start_dashboard()
+#
+# Example:
+#
+#    async def setup_hook(self):
+#        database.setup_database()
+#        import dashboard
+#        dashboard.start_dashboard()
+#        self.add_view(TicketPanelView())
+#        self.add_view(TicketOpenView())
+#        self.add_view(TicketClosedView())
+#        await self.tree.sync()
+#        if not delete_expired_tickets.is_running():
+#            delete_expired_tickets.start()
+
+
+# CHANGE 2:
+# Add this method inside the CustomBot class (same indentation as setup_hook):
+#
+#    async def on_ready(self):
+#        import dashboard
+#        dashboard.set_bot_guild_ids(guild.id for guild in self.guilds)
+#        print(f"Hannibal connected as {self.user}; dashboard guild access refreshed.")
+
+
+# CHANGE 3: Fix the embed permission check.
+# In EmbedAppearanceForm.on_submit(), replace:
+#
+#        permissions = channel.permissions_for(guild.me)
+#
+# with:
+#
+#        bot_member = guild.get_member(bot.user.id)
+#        if bot_member is None:
+#            try:
+#                bot_member = await guild.fetch_member(bot.user.id)
+#            except discord.HTTPException:
+#                bot_member = None
+#
+#        if bot_member is None:
+#            await interaction.response.send_message(
+#                "Hannibal could not verify its server permissions.",
+#                ephemeral=True
+#            )
+#            return
+#
+#        permissions = channel.permissions_for(bot_member)
+#
+# Keep your existing send_messages / embed_links check after this.
+
+# IMPORTANT:
+# - Do not delete hannibal.db.
+# - Dashboard login is restricted to server owners and administrators.
+# - Dashboard actions use the bot token server-side; never put it in HTML or share it.
+# - Dashboard actions are logged to Discord where the existing ticket log is configured.
