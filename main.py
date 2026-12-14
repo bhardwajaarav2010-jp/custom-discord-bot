@@ -10,6 +10,7 @@ from discord import app_commands
 from discord.ext import tasks
 
 TOKEN = os.getenv("DISCORD_TOKEN")
+
 intents = discord.Intents.default()
 
 GIF_URL = "https://static2.klipy.com/ii/d6b0ce929193df3c242ac34b5654d2ce/ac/10/gZsQEPqV.gif"
@@ -26,10 +27,10 @@ def clean_channel_name(value):
 
 
 def claimed_channel_name(opener, claimer):
-    opener_name = clean_channel_name(opener.name)
-    claimer_name = clean_channel_name(claimer.display_name)
-
-    return f"{opener_name}-{claimer_name}"[:100]
+    return (
+        f"{clean_channel_name(opener.name)}-"
+        f"{clean_channel_name(claimer.display_name)}"
+    )[:100]
 
 
 # =========================
@@ -73,6 +74,20 @@ def get_settings(guild_id):
         ).fetchone()
 
 
+def get_staff_roles(guild_id):
+
+    with database.get_db() as db:
+        rows = db.execute(
+            """
+            SELECT role_id FROM staff_roles
+            WHERE guild_id = ?
+            """,
+            (guild_id,)
+        ).fetchall()
+
+    return [row[0] for row in rows]
+
+
 def get_ticket(channel_id):
     with database.get_db() as db:
         return db.execute(
@@ -85,14 +100,21 @@ def get_ticket(channel_id):
 
 
 def is_staff(member, settings):
-    if not settings or not settings[0]:
+
+    if not settings:
         return False
 
-    return any(role.id == settings[0] for role in member.roles)
+    role_ids = get_staff_roles(member.guild.id)
+
+    # Backward compatibility with the old single-role setting.
+    if not role_ids and settings[0]:
+        role_ids = [settings[0]]
+
+    return any(role.id in role_ids for role in member.roles)
 
 
 # =========================
-# AUTOMATIC TICKET DELETION
+# AUTOMATIC DELETION
 # =========================
 
 @tasks.loop(hours=1)
@@ -119,6 +141,7 @@ async def delete_expired_tickets():
         channel = guild.get_channel(channel_id)
 
         try:
+
             if channel:
                 await channel.delete(
                     reason="Hannibal automatic deletion after 3 days"
@@ -127,20 +150,17 @@ async def delete_expired_tickets():
             with database.get_db() as db:
                 db.execute(
                     """
-                    UPDATE tickets
-                    SET status = 'deleted'
+                    UPDATE tickets SET status = 'deleted'
                     WHERE channel_id = ?
                     """,
                     (channel_id,)
                 )
 
-            print(f"Deleted expired ticket: {channel_id}")
-
         except discord.Forbidden:
             print(f"Cannot delete expired ticket: {channel_id}")
 
         except discord.HTTPException as error:
-            print(f"Deletion error for {channel_id}: {error}")
+            print(f"Deletion error: {error}")
 
 
 @delete_expired_tickets.before_loop
@@ -185,8 +205,6 @@ def panel_embed():
     )
 
     embed.set_footer(text="Made By Liebert")
-
-    # GIF displayed at the bottom of the panel embed
     embed.set_image(url=GIF_URL)
 
     return embed
@@ -228,6 +246,7 @@ def add_long_field(embed, name, value):
     ]
 
     for index, part in enumerate(parts):
+
         field_name = name if index == 0 else f"{name} (continued)"
 
         embed.add_field(
@@ -238,7 +257,7 @@ def add_long_field(embed, name, value):
 
 
 # =========================
-# TRANSCRIPT SYSTEM
+# TRANSCRIPT
 # =========================
 
 async def create_transcript(channel):
@@ -260,6 +279,7 @@ async def create_transcript(channel):
         attachments = ""
 
         for attachment in message.attachments:
+
             url = html.escape(attachment.url, quote=True)
             filename = html.escape(attachment.filename)
 
@@ -357,13 +377,11 @@ async def send_ticket_log(
     settings = get_settings(guild.id)
 
     if not settings or not settings[1]:
-        print("Ticket log channel is not configured.")
         return False
 
     log_channel = guild.get_channel(settings[1])
 
     if log_channel is None:
-        print("Ticket log channel could not be found.")
         return False
 
     try:
@@ -411,11 +429,11 @@ async def send_ticket_log(
         return True
 
     except discord.Forbidden:
-        print("Hannibal cannot send transcripts to the log channel.")
+        print("Cannot send transcript to log channel.")
         return False
 
     except discord.HTTPException as error:
-        print(f"Transcript upload failed: {error}")
+        print(f"Transcript error: {error}")
         return False
 
 
@@ -431,6 +449,7 @@ async def find_ticket_message(channel):
             continue
 
         for embed in message.embeds:
+
             if embed.title and embed.title.startswith("Ticket #"):
                 return message
 
@@ -510,7 +529,7 @@ async def finish_ticket(
         return None
 
     except discord.HTTPException as error:
-        print(f"Ticket closing error: {error}")
+        print(f"Closing error: {error}")
         return None
 
 
@@ -675,8 +694,7 @@ class TicketModal(discord.ui.Modal):
 
                 if word_count > limit:
                     await interaction.response.send_message(
-                        f"{label} must be under "
-                        f"{limit + 1} words. "
+                        f"{label} must be under {limit + 1} words. "
                         f"Your answer has {word_count} words.",
                         ephemeral=True
                     )
@@ -695,25 +713,29 @@ class TicketModal(discord.ui.Modal):
 
         settings = get_settings(guild.id)
 
-        if not settings or not settings[0]:
+        staff_role_ids = get_staff_roles(guild.id)
+
+        if not staff_role_ids and settings and settings[0]:
+            staff_role_ids = [settings[0]]
+
+        staff_roles = [
+            guild.get_role(role_id)
+            for role_id in staff_role_ids
+        ]
+
+        staff_roles = [
+            role for role in staff_roles if role is not None
+        ]
+
+        if not staff_roles:
             await interaction.followup.send(
-                "Ticket system is not configured.",
+                "No valid staff roles are configured. "
+                "Run /ticket-setup again.",
                 ephemeral=True
             )
             return
 
-        staff_role = guild.get_role(settings[0])
-
-        if staff_role is None:
-            await interaction.followup.send(
-                "The configured staff role no longer exists.",
-                ephemeral=True
-            )
-            return
-
-        # =========================
         # MAXIMUM 3 OPEN TICKETS
-        # =========================
 
         with database.get_db() as db:
             existing = db.execute(
@@ -747,10 +769,6 @@ class TicketModal(discord.ui.Modal):
             )
             return
 
-        # =========================
-        # CHANNEL PERMISSIONS
-        # =========================
-
         overwrites = {
             guild.default_role: discord.PermissionOverwrite(
                 view_channel=False
@@ -761,20 +779,22 @@ class TicketModal(discord.ui.Modal):
                 send_messages=True,
                 read_message_history=True,
                 attach_files=True
-            ),
+            )
+        }
 
-            staff_role: discord.PermissionOverwrite(
+        # Give every configured staff role access.
+        for role in staff_roles:
+
+            overwrites[role] = discord.PermissionOverwrite(
                 view_channel=True,
                 send_messages=True,
                 read_message_history=True
             )
-        }
 
         channel = None
 
         try:
 
-            # Initial channel name is the ticket opener's username
             username = clean_channel_name(interaction.user.name)
 
             channel = await guild.create_text_channel(
@@ -799,11 +819,12 @@ class TicketModal(discord.ui.Modal):
             for label, answer in answers.items():
                 add_long_field(embed, label, answer)
 
+            staff_mentions = " ".join(
+                role.mention for role in staff_roles
+            )
+
             await channel.send(
-                content=(
-                    f"{interaction.user.mention} "
-                    f"{staff_role.mention}"
-                ),
+                content=f"{interaction.user.mention} {staff_mentions}",
                 embed=embed,
                 view=TicketOpenView()
             )
@@ -926,10 +947,7 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:general"
     )
     async def general(self, interaction, button):
-
-        await interaction.response.send_modal(
-            TicketModal("general")
-        )
+        await interaction.response.send_modal(TicketModal("general"))
 
     @discord.ui.button(
         label="Crew Signup",
@@ -938,10 +956,7 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:crew"
     )
     async def crew(self, interaction, button):
-
-        await interaction.response.send_modal(
-            TicketModal("crew")
-        )
+        await interaction.response.send_modal(TicketModal("crew"))
 
     @discord.ui.button(
         label="Partnership",
@@ -950,10 +965,7 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:partnership"
     )
     async def partnership(self, interaction, button):
-
-        await interaction.response.send_modal(
-            TicketModal("partnership")
-        )
+        await interaction.response.send_modal(TicketModal("partnership"))
 
 
 # =========================
@@ -965,7 +977,6 @@ class TicketOpenView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    # CLAIM
     @discord.ui.button(
         label="Claim",
         emoji="👑",
@@ -998,7 +1009,6 @@ class TicketOpenView(discord.ui.View):
             )
             return
 
-        # Find the ticket opener
         opener = interaction.guild.get_member(ticket[1])
 
         if opener is None:
@@ -1014,7 +1024,6 @@ class TicketOpenView(discord.ui.View):
             )
             return
 
-        # Rename channel: opener username + claimer display name
         new_name = claimed_channel_name(
             opener,
             interaction.user
@@ -1063,7 +1072,6 @@ class TicketOpenView(discord.ui.View):
             )
         )
 
-    # CLOSE
     @discord.ui.button(
         label="Close",
         emoji="🔒",
@@ -1103,22 +1111,16 @@ class TicketOpenView(discord.ui.View):
 
         if result is None:
             message = "Hannibal could not close this ticket. Check permissions."
-
         elif result:
             message = "Ticket closed and transcript saved."
-
         else:
-            message = (
-                "Ticket closed, but transcript saving failed. "
-                "Check the log channel and permissions."
-            )
+            message = "Ticket closed, but transcript saving failed."
 
         await interaction.followup.send(
             message,
             ephemeral=True
         )
 
-    # CLOSE WITH REASON
     @discord.ui.button(
         label="Close with Reason",
         emoji="📝",
@@ -1161,7 +1163,6 @@ class TicketClosedView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
-    # REOPEN
     @discord.ui.button(
         label="Reopen",
         emoji="🔓",
@@ -1218,11 +1219,8 @@ class TicketClosedView(discord.ui.View):
             view=TicketOpenView()
         )
 
-        await interaction.followup.send(
-            "🔓 Ticket reopened."
-        )
+        await interaction.followup.send("🔓 Ticket reopened.")
 
-    # DELETE
     @discord.ui.button(
         label="Delete",
         emoji="🗑️",
@@ -1280,7 +1278,7 @@ class TicketClosedView(discord.ui.View):
 
 
 # =========================
-# PING COMMAND
+# PING
 # =========================
 
 @bot.tree.command(
@@ -1299,7 +1297,7 @@ async def ping(interaction: discord.Interaction):
 
 
 # =========================
-# EMBED COMMAND
+# EMBED
 # =========================
 
 @bot.tree.command(
@@ -1361,6 +1359,102 @@ async def create_embed(
 
 
 # =========================
+# MULTI-ROLE PICKER
+# =========================
+
+class StaffRoleSelect(discord.ui.RoleSelect):
+
+    def __init__(self):
+        super().__init__(
+            placeholder="Select all staff roles...",
+            min_values=1,
+            max_values=25
+        )
+
+    async def callback(self, interaction):
+
+        view = self.view
+        view.selected_roles = list(self.values)
+
+        await interaction.response.edit_message(
+            content=(
+                f"Selected **{len(self.values)} staff roles**.\n"
+                "Press Confirm to save them."
+            ),
+            view=view
+        )
+
+
+class StaffRoleSetupView(discord.ui.View):
+
+    def __init__(self):
+        super().__init__(timeout=180)
+        self.selected_roles = []
+        self.add_item(StaffRoleSelect())
+
+    @discord.ui.button(
+        label="Confirm",
+        emoji="✅",
+        style=discord.ButtonStyle.success
+    )
+    async def confirm(self, interaction, button):
+
+        if not self.selected_roles:
+            await interaction.response.send_message(
+                "Select at least one staff role first.",
+                ephemeral=True
+            )
+            return
+
+        guild_id = interaction.guild.id
+
+        with database.get_db() as db:
+
+            db.execute(
+                """
+                DELETE FROM staff_roles
+                WHERE guild_id = ?
+                """,
+                (guild_id,)
+            )
+
+            db.executemany(
+                """
+                INSERT INTO staff_roles (guild_id, role_id)
+                VALUES (?, ?)
+                """,
+                [
+                    (guild_id, role.id)
+                    for role in self.selected_roles
+                ]
+            )
+
+            # Preserve compatibility with the original settings table.
+            db.execute(
+                """
+                UPDATE settings
+                SET staff_role_id = ?
+                WHERE guild_id = ?
+                """,
+                (self.selected_roles[0].id, guild_id)
+            )
+
+        mentions = "\n".join(
+            role.mention for role in self.selected_roles
+        )
+
+        await interaction.response.edit_message(
+            content=(
+                "✅ **Staff roles saved successfully!**\n\n"
+                f"{mentions}"
+            ),
+            view=None
+        )
+
+        self.stop()
+
+
+# =========================
 # TICKET SETUP
 # =========================
 
@@ -1369,14 +1463,12 @@ async def create_embed(
     description="Configure Hannibal's ticket system"
 )
 @app_commands.describe(
-    staff_role="Role allowed to manage tickets",
     log_channel="Channel where transcripts will be saved",
     panel_channel="Channel where the panel will appear"
 )
 @app_commands.checks.has_permissions(administrator=True)
 async def ticket_setup(
     interaction: discord.Interaction,
-    staff_role: discord.Role,
     log_channel: discord.TextChannel,
     panel_channel: discord.TextChannel
 ):
@@ -1384,17 +1476,70 @@ async def ticket_setup(
     with database.get_db() as db:
         db.execute(
             """
-            INSERT OR REPLACE INTO settings
+            INSERT INTO settings
             (guild_id, staff_role_id, log_channel_id, panel_channel_id)
-            VALUES (?, ?, ?, ?)
+            VALUES (?, NULL, ?, ?)
+            ON CONFLICT(guild_id) DO UPDATE SET
+                log_channel_id = excluded.log_channel_id,
+                panel_channel_id = excluded.panel_channel_id
             """,
             (
                 interaction.guild.id,
-                staff_role.id,
                 log_channel.id,
                 panel_channel.id
             )
         )
+
+    await interaction.response.send_message(
+        "Select your staff roles below. You can select multiple roles.",
+        view=StaffRoleSetupView(),
+        ephemeral=True
+    )
+
+    # The role picker is the first step.
+    # Panel publication happens after the roles are confirmed.
+    await interaction.followup.send(
+        "After confirming your roles, run `/ticket-publish` to publish the panel.",
+        ephemeral=True
+    )
+
+
+# =========================
+# PUBLISH PANEL
+# =========================
+
+@bot.tree.command(
+    name="ticket-publish",
+    description="Publish Hannibal's ticket panel"
+)
+@app_commands.checks.has_permissions(administrator=True)
+async def ticket_publish(interaction: discord.Interaction):
+
+    settings = get_settings(interaction.guild.id)
+    staff_roles = get_staff_roles(interaction.guild.id)
+
+    if not settings or not settings[1] or not settings[2]:
+        await interaction.response.send_message(
+            "Run `/ticket-setup` first.",
+            ephemeral=True
+        )
+        return
+
+    if not staff_roles:
+        await interaction.response.send_message(
+            "Configure staff roles first using `/ticket-setup`.",
+            ephemeral=True
+        )
+        return
+
+    panel_channel = interaction.guild.get_channel(settings[2])
+
+    if panel_channel is None:
+        await interaction.response.send_message(
+            "The configured panel channel no longer exists.",
+            ephemeral=True
+        )
+        return
 
     await panel_channel.send(
         embed=panel_embed(),
@@ -1402,9 +1547,7 @@ async def ticket_setup(
     )
 
     await interaction.response.send_message(
-        f"✅ Ticket Interface published in {panel_channel.mention}!\n"
-        f"📁 Transcripts will be saved in {log_channel.mention}.\n"
-        f"🗑️ Closed tickets will be deleted after 3 days.",
+        f"✅ Ticket panel published in {panel_channel.mention}!",
         ephemeral=True
     )
 
