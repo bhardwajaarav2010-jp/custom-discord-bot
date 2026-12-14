@@ -45,7 +45,17 @@ class CustomBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
-        database.setup_database()
+    database.setup_database()
+
+    import dashboard
+    dashboard.start_dashboard()
+
+    self.add_view(TicketPanelView())
+    self.add_view(TicketControlView())
+    self.add_view(ClosedTicketView())
+
+    await self.tree.sync()
+    print("Hannibal commands synced.")
 
         # Start the web dashboard.
         dashboard.start_dashboard()
