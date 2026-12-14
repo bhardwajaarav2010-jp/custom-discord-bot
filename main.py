@@ -6,6 +6,7 @@ import discord
 import database
 
 from discord import app_commands
+from discord.ext import tasks
 
 TOKEN = os.getenv("DISCORD_TOKEN")
 intents = discord.Intents.default()
@@ -29,6 +30,9 @@ class CustomBot(discord.Client):
         self.add_view(TicketClosedView())
 
         await self.tree.sync()
+
+        if not delete_expired_tickets.is_running():
+            delete_expired_tickets.start()
 
 
 bot = CustomBot()
@@ -68,25 +72,105 @@ def is_staff(member, settings):
 
 
 # =========================
+# AUTOMATIC TICKET DELETION
+# =========================
+
+@tasks.loop(hours=1)
+async def delete_expired_tickets():
+
+    with database.get_db() as db:
+        expired = db.execute(
+            """
+            SELECT guild_id, channel_id
+            FROM tickets
+            WHERE status = 'closed'
+            AND closed_at IS NOT NULL
+            AND datetime(closed_at) <= datetime('now', '-3 days')
+            """
+        ).fetchall()
+
+    for guild_id, channel_id in expired:
+
+        guild = bot.get_guild(guild_id)
+
+        if guild is None:
+            continue
+
+        channel = guild.get_channel(channel_id)
+
+        try:
+            if channel:
+                await channel.delete(
+                    reason="Hannibal automatic deletion after 3 days"
+                )
+
+            with database.get_db() as db:
+                db.execute(
+                    """
+                    UPDATE tickets
+                    SET status = 'deleted'
+                    WHERE channel_id = ?
+                    """,
+                    (channel_id,)
+                )
+
+            print(f"Deleted expired ticket: {channel_id}")
+
+        except discord.Forbidden:
+            print(f"Cannot delete expired ticket: {channel_id}")
+
+        except discord.HTTPException as error:
+            print(f"Deletion error for {channel_id}: {error}")
+
+
+@delete_expired_tickets.before_loop
+async def before_delete_expired_tickets():
+    await bot.wait_until_ready()
+
+
+# =========================
 # EMBEDS
 # =========================
 
 def panel_embed():
+
     embed = discord.Embed(
-        title="HANNIBAL SUPPORT",
+        title="Ticket Interface",
         description=(
-            "Welcome to our support centre.\n\n"
-            "Select a button below to open a ticket.\n\n"
-            "Please avoid opening unnecessary tickets."
+            "❕**Ticket Rules & Info** ❕\n"
+            "• The buttons correspond to the type of ticket that you may want to create. Please choose the appropriate category for the issue/reason that you have.\n"
+            "• The tickets will be either deleted manually by the staff or automatically in 3 days after closure.\n"
+            "• Please refrain from any **Troll, NSFW or controversial** ticket creation, this may lead to warns or even bans!\n"
+            "• If you do have any doubt in the server, please feel free to make a ticket or ask the members of the server!\n"
+            "• If you are unsure on what ticket to make, use the **'Support'** ticket type.\n\n"
+            "**🧿 More Info Below 🧿**\n\n"
+            "**Crew Signup :**\n"
+            "Mainly to enter the crew of either of the games listed below:\n"
+            "• Blox Fruits\n"
+            "• King Legacy\n"
+            "• Grand Piece Online\n"
+            "• Bedwars\n"
+            "• Blade Ball\n"
+            "• Anime Fighting Simulator\n\n"
+            "**Partnership :**\n"
+            "Used for joining with us as an **'Ally'** for the server.\n\n"
+            "**Claim Role :**\n"
+            "This ticket is to claim a role you may have won in a giveaway or by donating to the server. You can also get a **'Youtuber'** role by having a channel with 150+ subscribers.\n\n"
+            "**Report/Appeal :**\n"
+            "Report either the staff members or server members if they are seen breaking the rules. As for appeal, you can open that ticket type to appeal for any unjustified moderation case against you.\n\n"
+            "**Support:**\n"
+            "Any support regarding doubts, questions or other stuff can be added here."
         ),
         color=discord.Color.dark_embed()
     )
 
-    embed.set_footer(text="Hannibal • Ticket System")
+    embed.set_footer(text="Made By Liebert")
+
     return embed
 
 
 def ticket_embed(ticket_id, category, user):
+
     embed = discord.Embed(
         title=f"Ticket #{ticket_id:04d}",
         description=(
@@ -99,13 +183,14 @@ def ticket_embed(ticket_id, category, user):
     )
 
     embed.set_footer(text="Hannibal • Support")
+
     return embed
 
 
 def add_long_field(embed, name, value):
+
     value = str(value or "Not provided")
 
-    # Discord embed fields have a 1024-character limit.
     parts = [
         value[i:i + 1024]
         for i in range(0, len(value), 1024)
@@ -113,6 +198,7 @@ def add_long_field(embed, name, value):
 
     for index, part in enumerate(parts):
         field_name = name if index == 0 else f"{name} (continued)"
+
         embed.add_field(
             name=field_name,
             value=part,
@@ -125,6 +211,7 @@ def add_long_field(embed, name, value):
 # =========================
 
 async def create_transcript(channel):
+
     messages = []
 
     async for message in channel.history(
@@ -152,6 +239,7 @@ async def create_transcript(channel):
         embeds = ""
 
         for item in message.embeds:
+
             if item.title:
                 embeds += (
                     f'<p><b>Embed:</b> '
@@ -232,8 +320,7 @@ async def send_ticket_log(
     channel,
     ticket,
     closed_by=None,
-    reason=None,
-    status="Closed"
+    reason=None
 ):
 
     settings = get_settings(guild.id)
@@ -249,10 +336,11 @@ async def send_ticket_log(
         return False
 
     try:
+
         transcript = await create_transcript(channel)
 
         embed = discord.Embed(
-            title=f"Ticket #{ticket[0]:04d} • {status}",
+            title=f"Ticket #{ticket[0]:04d} • Closed",
             color=discord.Color.dark_grey(),
             timestamp=discord.utils.utcnow()
         )
@@ -270,27 +358,19 @@ async def send_ticket_log(
         )
 
         embed.add_field(
-            name="Status",
-            value=status,
+            name="Claimed By",
+            value=f"<@{ticket[4]}>" if ticket[4] else "Unclaimed",
             inline=True
         )
 
-        if closed_by:
-            embed.add_field(
-                name="Closed By",
-                value=closed_by.mention,
-                inline=True
-            )
-
-        if ticket[4]:
-            embed.add_field(
-                name="Claimed By",
-                value=f"<@{ticket[4]}>",
-                inline=True
-            )
+        embed.add_field(
+            name="Closed By",
+            value=closed_by.mention if closed_by else "Unknown",
+            inline=True
+        )
 
         if reason:
-            add_long_field(embed, "Reason", reason)
+            add_long_field(embed, "Close Reason", reason)
 
         await log_channel.send(
             embed=embed,
@@ -300,7 +380,7 @@ async def send_ticket_log(
         return True
 
     except discord.Forbidden:
-        print("Hannibal cannot send files to the log channel.")
+        print("Hannibal cannot send transcripts to the log channel.")
         return False
 
     except discord.HTTPException as error:
@@ -313,6 +393,7 @@ async def send_ticket_log(
 # =========================
 
 async def find_ticket_message(channel):
+
     async for message in channel.history(limit=100):
 
         if message.author.id != bot.user.id:
@@ -340,6 +421,7 @@ async def finish_ticket(
     guild = interaction.guild
 
     try:
+
         member = guild.get_member(ticket[1])
 
         if member:
@@ -384,16 +466,13 @@ async def finish_ticket(
 
         await channel.send(embed=embed)
 
-        # Automatically create and save the transcript.
-        logged = await send_ticket_log(
+        return await send_ticket_log(
             guild,
             channel,
             ticket,
             closed_by=interaction.user,
             reason=reason
         )
-
-        return logged
 
     except discord.Forbidden:
         print("Missing permissions while closing ticket.")
@@ -411,6 +490,7 @@ async def finish_ticket(
 class TicketModal(discord.ui.Modal):
 
     def __init__(self, form_type="general"):
+
         self.form_type = form_type
         self.form_fields = []
 
@@ -431,7 +511,7 @@ class TicketModal(discord.ui.Modal):
                 options=[
                     discord.SelectOption(
                         label="Claim Role",
-                        description="Request a specific server role.",
+                        description="Request a server role.",
                         emoji="👑"
                     ),
                     discord.SelectOption(
@@ -550,7 +630,6 @@ class TicketModal(discord.ui.Modal):
             for label, field in self.form_fields
         }
 
-        # Enforce the requested word limits.
         if self.form_type == "partnership":
 
             limits = {
@@ -565,7 +644,7 @@ class TicketModal(discord.ui.Modal):
 
                 if word_count > limit:
                     await interaction.response.send_message(
-                        f"**{label}** must be under "
+                        f"{label} must be under "
                         f"{limit + 1} words. "
                         f"Your answer has {word_count} words.",
                         ephemeral=True
@@ -612,6 +691,7 @@ class TicketModal(discord.ui.Modal):
             ).fetchall()
 
         for row in existing:
+
             existing_channel = guild.get_channel(row[0])
 
             if existing_channel:
@@ -644,6 +724,7 @@ class TicketModal(discord.ui.Modal):
         channel = None
 
         try:
+
             channel = await guild.create_text_channel(
                 name="ticket-creating",
                 overwrites=overwrites,
@@ -685,6 +766,7 @@ class TicketModal(discord.ui.Modal):
             )
 
         except discord.Forbidden:
+
             if channel:
                 await channel.delete()
 
@@ -695,6 +777,7 @@ class TicketModal(discord.ui.Modal):
             )
 
         except Exception as error:
+
             print(f"Ticket creation error: {error}")
 
             if channel:
@@ -716,6 +799,7 @@ class TicketModal(discord.ui.Modal):
 class CloseReasonModal(discord.ui.Modal):
 
     def __init__(self):
+
         super().__init__(title="Close Ticket")
 
         self.reason = discord.ui.Label(
@@ -761,24 +845,21 @@ class CloseReasonModal(discord.ui.Modal):
         )
 
         if result is None:
-            await interaction.followup.send(
-                "Hannibal could not close this ticket. "
-                "Check its permissions.",
-                ephemeral=True
-            )
+            message = "Hannibal could not close this ticket. Check permissions."
 
         elif result:
-            await interaction.followup.send(
-                "Ticket closed and transcript saved successfully.",
-                ephemeral=True
-            )
+            message = "Ticket closed and transcript saved successfully."
 
         else:
-            await interaction.followup.send(
-                "Ticket closed, but the transcript could not be "
-                "saved. Check the log channel and bot permissions.",
-                ephemeral=True
+            message = (
+                "Ticket closed, but transcript saving failed. "
+                "Check the log channel and permissions."
             )
+
+        await interaction.followup.send(
+            message,
+            ephemeral=True
+        )
 
 
 # =========================
@@ -790,28 +871,33 @@ class TicketPanelView(discord.ui.View):
     def __init__(self):
         super().__init__(timeout=None)
 
+    # GENERAL SUPPORT - RED
     @discord.ui.button(
         label="General Support",
         emoji="🎫",
-        style=discord.ButtonStyle.primary,
+        style=discord.ButtonStyle.danger,
         custom_id="hannibal:general"
     )
     async def general(self, interaction, button):
+
         await interaction.response.send_modal(
             TicketModal("general")
         )
 
+    # CREW SIGNUP - BLUE
     @discord.ui.button(
         label="Crew Signup",
         emoji="⚔️",
-        style=discord.ButtonStyle.danger,
+        style=discord.ButtonStyle.primary,
         custom_id="hannibal:crew"
     )
     async def crew(self, interaction, button):
+
         await interaction.response.send_modal(
             TicketModal("crew")
         )
 
+    # PARTNERSHIP - GREEN
     @discord.ui.button(
         label="Partnership",
         emoji="🤝",
@@ -819,6 +905,7 @@ class TicketPanelView(discord.ui.View):
         custom_id="hannibal:partnership"
     )
     async def partnership(self, interaction, button):
+
         await interaction.response.send_modal(
             TicketModal("partnership")
         )
@@ -861,8 +948,7 @@ class TicketOpenView(discord.ui.View):
 
         if ticket[4]:
             await interaction.response.send_message(
-                f"This ticket has already been claimed by "
-                f"<@{ticket[4]}>.",
+                f"This ticket has already been claimed by <@{ticket[4]}>.",
                 ephemeral=True
             )
             return
@@ -922,24 +1008,21 @@ class TicketOpenView(discord.ui.View):
         )
 
         if result is None:
-            await interaction.followup.send(
-                "Hannibal could not close this ticket. "
-                "Check its permissions.",
-                ephemeral=True
-            )
+            message = "Hannibal could not close this ticket. Check permissions."
 
         elif result:
-            await interaction.followup.send(
-                "Ticket closed and transcript saved.",
-                ephemeral=True
-            )
+            message = "Ticket closed and transcript saved."
 
         else:
-            await interaction.followup.send(
+            message = (
                 "Ticket closed, but transcript saving failed. "
-                "Check the log channel and permissions.",
-                ephemeral=True
+                "Check the log channel and permissions."
             )
+
+        await interaction.followup.send(
+            message,
+            ephemeral=True
+        )
 
     # CLOSE WITH REASON
     @discord.ui.button(
@@ -1066,7 +1149,6 @@ class TicketClosedView(discord.ui.View):
 
         await interaction.response.defer(ephemeral=True)
 
-        # Save a transcript before deleting an open ticket.
         if ticket and ticket[3] == "open":
 
             saved = await send_ticket_log(
@@ -1074,17 +1156,24 @@ class TicketClosedView(discord.ui.View):
                 interaction.channel,
                 ticket,
                 closed_by=interaction.user,
-                reason="Ticket deleted while still open.",
-                status="Deleted"
+                reason="Ticket deleted while still open."
             )
 
             if not saved:
                 await interaction.followup.send(
-                    "Transcript could not be saved. "
-                    "Ticket was not deleted.",
+                    "Transcript could not be saved. Ticket was not deleted.",
                     ephemeral=True
                 )
                 return
+
+        with database.get_db() as db:
+            db.execute(
+                """
+                UPDATE tickets SET status = 'deleted'
+                WHERE channel_id = ?
+                """,
+                (interaction.channel.id,)
+            )
 
         await interaction.followup.send(
             "Deleting ticket...",
@@ -1219,9 +1308,9 @@ async def ticket_setup(
     )
 
     await interaction.response.send_message(
-        f"✅ Ticket panel published in {panel_channel.mention}!\n"
-        f"📁 Automatic transcripts will be saved in "
-        f"{log_channel.mention}.",
+        f"✅ Ticket Interface published in {panel_channel.mention}!\n"
+        f"📁 Transcripts will be saved in {log_channel.mention}.\n"
+        f"🗑️ Closed tickets will be deleted after 3 days.",
         ephemeral=True
     )
 
