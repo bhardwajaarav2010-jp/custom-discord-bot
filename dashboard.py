@@ -376,8 +376,11 @@ td{padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:middle}t
 .txt{white-space:pre-wrap;overflow-wrap:anywhere}
 .emb{border-left:3px solid var(--gold);background:rgba(255,255,255,.04);border-radius:10px;padding:10px 14px;margin:8px 0}
 .flash{padding:12px 14px;border-radius:12px;background:rgba(242,184,75,.1);border:1px solid rgba(242,184,75,.3);margin:0 0 16px}
+.plainbar{max-width:720px;margin:0 auto;padding:24px 30px 0;display:flex;align-items:center;justify-content:space-between}
+main.plain.wide{max-width:720px;padding-top:28px}
 .login{text-align:center;padding:34px 28px}
 @media(max-width:900px){
+.plainbar{padding:calc(16px + env(safe-area-inset-top)) 14px 0}
 aside{position:fixed;left:0;top:0;bottom:0;z-index:30;width:286px;max-width:86vw;transform:translateX(-104%);transition:transform .25s ease;background:rgba(10,13,24,.97);padding-top:calc(22px + env(safe-area-inset-top))}
 body.menu-open aside{transform:none}
 body.menu-open .scrim{display:block;position:fixed;inset:0;z-index:20;background:rgba(3,5,10,.65);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
@@ -388,13 +391,13 @@ main{padding:22px 14px 56px}h1{font-size:25px}.card{padding:16px}table{font-size
 .stats{grid-template-columns:repeat(2,1fr)}.stats>*:nth-child(3){border-left:0}.stats>*:nth-child(n+3){border-top:1px solid var(--line)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-{% if logged_in %}{% set ep = request.endpoint %}
+{% if logged_in and not bare %}{% set ep = request.endpoint %}
 <div class="app">
 <aside id="side">
-<a class="brand" href="{{ url_for('choose_server') }}"><span class="mark">H</span><span>Hannibal<small>Ticket control</small></span></a>
+<a class="brand" href="{{ url_for('dashboard') }}"><span class="mark">H</span><span>Hannibal<small>Ticket control</small></span></a>
 {% if session.get('guild_name') %}<a class="srv" href="{{ url_for('choose_server') }}"><span class="sicon">{{ session.get('guild_name')[:1] }}</span><span><b>{{ session.get('guild_name') }}</b><small>Switch server</small></span></a>{% endif %}
 <nav class="side-nav">
-<a class="{{ 'on' if ep in ['choose_server','dashboard'] }}" href="{{ url_for('choose_server') }}"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Overview</a>
+<a class="{{ 'on' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Overview</a>
 <a class="{{ 'on' if ep in ['tickets','ticket_detail'] }}" href="{{ url_for('tickets') }}"><svg viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M13 5v14" stroke-dasharray="2 3"/></svg>Tickets</a>
 {% if is_admin %}<a class="{{ 'on' if ep == 'settings_page' }}" href="{{ url_for('settings_page') }}"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a>
 <a class="{{ 'on' if ep == 'embed_page' }}" href="{{ url_for('embed_page') }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Embed builder</a>{% endif %}
@@ -407,7 +410,8 @@ main{padding:22px 14px 56px}h1{font-size:25px}.card{padding:16px}table{font-size
 <main>{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
 </div></div>
 {% else %}
-<main class="plain">{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
+{% if logged_in %}<div class="plainbar"><a class="brand" href="{{ url_for('choose_server') }}"><span class="mark">H</span><span>Hannibal<small>Ticket control</small></span></a><a class="button secondary" href="{{ url_for('logout') }}">Log out</a></div>{% endif %}
+<main class="plain{{ ' wide' if logged_in }}">{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
 {% endif %}
 </body></html>
 """
@@ -624,8 +628,8 @@ def choose_server():
         )
     cards = [{"guild": g, "counts": guild_counts(g["id"])} for g in guilds]
     body = r"""
-    <h1>Overview</h1>
-    <p class="muted">Your servers with Hannibal. Tap Open to see a server's tickets.</p>
+    <h1>Choose a server</h1>
+    <p class="muted">Pick the server you want to manage. Only servers where Hannibal is installed and you have admin or staff access are shown.</p>
     {% for c in cards %}
     <div class="card">
       <div class="topline"><div style="display:flex;align-items:center;gap:14px"><div class="sicon">{% if c.guild.icon %}<img src="https://cdn.discordapp.com/icons/{{ c.guild.id }}/{{ c.guild.icon }}.png?size=96" alt="">{% else %}{{ c.guild.name[:1] }}{% endif %}</div><div><h2 style="margin:0">{{ c.guild.name }}</h2><span class="muted small">{{ c.guild.level|capitalize }} access</span></div></div>
@@ -641,7 +645,7 @@ def choose_server():
     <div class="card">No eligible server found. Make sure Hannibal is in the server and that you are an administrator or have a staff role set in Settings or with /ticket-setup.</div>
     {% endfor %}
     """
-    return page("Overview", body, cards=cards)
+    return page("Choose a server", body, cards=cards, bare=True)
 
 
 @app.route("/servers/<guild_id>/open")
