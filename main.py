@@ -6,7 +6,7 @@ import html
 import discord
 import database
 import dashboard
-import welcome
+import welcome_commands
 
 from discord import app_commands
 from discord.ext import tasks
@@ -79,54 +79,16 @@ class CustomBot(discord.Client):
         dashboard.set_bot_guild_ids(g.id for g in self.guilds)
 
     async def on_member_join(self, member):
-        await send_welcome_or_leave(member, "welcome")
+        await welcome_commands.send_welcome_or_leave(member, "welcome")
 
     async def on_member_remove(self, member):
-        await send_welcome_or_leave(member, "leave")
-
-
-# =========================
-# WELCOME / LEAVE MESSAGES
-# =========================
-
-async def send_welcome_or_leave(member, kind):
-    if member.bot:
-        return
-
-    config = welcome.get_config(member.guild.id, kind)
-
-    if not config["saved"] or not config["enabled"] or not config["channel_id"]:
-        return
-
-    channel = member.guild.get_channel(config["channel_id"])
-
-    if channel is None:
-        return
-
-    content, embed_data = welcome.build_message(
-        config,
-        welcome.member_context(member),
-        avatar_url=member.display_avatar.url
-    )
-
-    if not content and not embed_data:
-        return
-
-    try:
-        await channel.send(
-            content=content,
-            embed=discord.Embed.from_dict(embed_data) if embed_data else None,
-            allowed_mentions=discord.AllowedMentions(
-                everyone=False,
-                roles=False,
-                users=True
-            )
-        )
-    except discord.HTTPException as error:
-        print(f"Could not send {kind} message in {member.guild.id}: {error}")
+        await welcome_commands.send_welcome_or_leave(member, "leave")
 
 
 bot = CustomBot()
+
+# /welcome and /leave setup commands
+welcome_commands.register(bot)
 
 
 # =========================

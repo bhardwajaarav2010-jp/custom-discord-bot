@@ -118,6 +118,42 @@ def save_config(guild_id, kind, config):
 
 
 # ---------------------------------------------------------------------------
+# Small validators (shared by the dashboard form and the Discord commands)
+# ---------------------------------------------------------------------------
+
+def normalize_color(value):
+    """'#ff0000' / 'FF0000' -> 'FF0000'. Empty -> default blurple."""
+    value = (value or "").strip().lstrip("#") or "5865F2"
+    if not re.fullmatch(r"[0-9a-fA-F]{6}", value):
+        raise ValueError("Embed colour must be a six-digit HEX value, like 5865F2.")
+    return value.upper()
+
+
+def check_url(value):
+    if value and not re.match(r"^https?://", value, re.I):
+        raise ValueError("Image URLs must start with http:// or https://.")
+
+
+def check_content(config):
+    """Return a problem description, or None if the message has something to send."""
+    mode = config["mode"]
+    if mode in ("text", "both") and not config["content"]:
+        return "Write the message text, or switch to 'Embed only'."
+    if mode in ("embed", "both") and not (
+        config["embed_title"] or config["embed_description"] or config["embed_image"]
+    ):
+        return "The embed needs a title, a description or an image."
+    return None
+
+
+def check_ready(config):
+    """Return a problem description if the message can't be sent yet."""
+    if not config["channel_id"]:
+        return "Choose a channel first."
+    return check_content(config)
+
+
+# ---------------------------------------------------------------------------
 # Validation (used by the dashboard form)
 # ---------------------------------------------------------------------------
 
@@ -153,20 +189,14 @@ def parse_form(form, kind, valid_channel_ids):
         if len(config[field]) > limit:
             raise ValueError(f"{field.replace('_', ' ').capitalize()} is over {limit} characters.")
 
-    if not re.fullmatch(r"[0-9a-fA-F]{6}", config["embed_color"]):
-        raise ValueError("Embed colour must be a six-digit HEX value.")
-    config["embed_color"] = config["embed_color"].upper()
+    config["embed_color"] = normalize_color(config["embed_color"])
 
     for field in ("embed_thumbnail", "embed_image"):
-        if config[field] and not re.match(r"^https?://", config[field], re.I):
-            raise ValueError("Image URLs must start with http:// or https://.")
+        check_url(config[field])
 
-    if mode in ("text", "both") and not config["content"]:
-        raise ValueError("Write the message text, or switch to 'Embed only'.")
-    if mode in ("embed", "both") and not (
-        config["embed_title"] or config["embed_description"] or config["embed_image"]
-    ):
-        raise ValueError("The embed needs a title, a description or an image.")
+    problem = check_content(config)
+    if problem:
+        raise ValueError(problem)
 
     if config["enabled"] and not config["channel_id"]:
         raise ValueError("Choose a channel before enabling this message.")
