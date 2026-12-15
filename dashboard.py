@@ -404,7 +404,6 @@ def discord_login():
         "response_type": "code",
         "scope": "identify guilds",
         "state": state,
-        "prompt": "none",
     })
     return redirect(f"{API}/oauth2/authorize?{query}")
 
@@ -412,7 +411,12 @@ def discord_login():
 @app.route("/login/callback")
 def callback():
     if request.args.get("error"):
-        return redirect(url_for("login"))
+        return error_page(
+            "Discord login error",
+            f"Discord returned: {request.args.get('error')} "
+            f"({request.args.get('error_description', 'no details')}). "
+            "Tap Back to login and try again."
+        )
 
     expected = str(session.pop("oauth_state", ""))
     received = str(request.args.get("state", ""))
@@ -1176,6 +1180,8 @@ if DEBUG:
             "request_scheme": request.scheme,
             "request_host": request.host,
             "logged_in": bool(get_session_data()),
+            "cookie_received": "hannibal_session" in request.cookies,
+            "session_keys": sorted(session.keys()),
         }
 
 
