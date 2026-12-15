@@ -28,12 +28,19 @@ BOT_TOKEN = os.getenv("DISCORD_TOKEN", "").strip()
 REDIRECT_URI = os.getenv("DASHBOARD_REDIRECT_URI", "").strip()
 SECRET_KEY = os.getenv("DASHBOARD_SECRET_KEY", "").strip()
 
+if not SECRET_KEY:
+    raise RuntimeError(
+        "DASHBOARD_SECRET_KEY is missing. Set it in your hosting environment."
+    )
+
 app = Flask(__name__)
-app.secret_key = SECRET_KEY or secrets.token_hex(32)
+app.secret_key = SECRET_KEY
+
 app.config.update(
     SESSION_COOKIE_HTTPONLY=True,
     SESSION_COOKIE_SAMESITE="Lax",
     SESSION_COOKIE_SECURE=True,
+    SESSION_COOKIE_PATH="/",
     PERMANENT_SESSION_LIFETIME=timedelta(hours=2),
     MAX_CONTENT_LENGTH=2 * 1024 * 1024,
 )
