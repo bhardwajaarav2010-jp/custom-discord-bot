@@ -307,40 +307,75 @@ def guild_required(admin_only=False):
 SHELL = r"""
 <!doctype html><html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#13151d">
 <title>{{ title }} · Hannibal</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#0d0e12;--panel:#171920;--panel2:#20232d;--line:#303442;--text:#f1f2f6;--muted:#a3a8b7;--accent:#a78bfa;--red:#ed4245;--green:#3ba55c}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 Inter,system-ui,-apple-system,sans-serif}
-a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
-header{min-height:64px;border-bottom:1px solid var(--line);display:flex;align-items:center;justify-content:space-between;padding:0 22px;background:#111219;position:sticky;top:0;z-index:5}
-.brand{font-weight:800;letter-spacing:.08em}.brand span{color:var(--accent)}
-nav{display:flex;gap:16px;flex-wrap:wrap}nav a{color:var(--muted);font-size:14px}
-main{max-width:1120px;margin:30px auto;padding:0 18px}
-h1{font-size:27px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}
-.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:22px 0}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;margin-bottom:14px}
-.stat{font-size:30px;font-weight:800;margin-top:5px}
-label{display:block;font-weight:650;margin:14px 0 6px}
-input,textarea,select{width:100%;background:#101219;color:var(--text);border:1px solid #3a4050;border-radius:8px;padding:11px;font:inherit}
-input[type=checkbox]{width:auto;margin-right:8px}
-textarea{min-height:115px;resize:vertical}
-button,.button{display:inline-block;border:0;border-radius:8px;background:var(--accent);color:#171320;font-weight:750;padding:10px 15px;font:inherit;cursor:pointer}
-button.danger{background:var(--red);color:white}button.secondary,.button.secondary{background:#343846;color:white}
-table{width:100%;border-collapse:collapse}th,td{text-align:left;padding:12px 9px;border-bottom:1px solid var(--line);vertical-align:middle}
-th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.07em}
-.badge{display:inline-block;border-radius:20px;padding:3px 9px;background:#303544;font-size:12px}
-.badge.open{background:#183d2b;color:#9ce4b4}.badge.closed{background:#3b3030;color:#ffc2c2}.badge.deleted{background:#2b2b2b;color:#aaa}
-.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:14px}.flash{padding:11px 13px;border-radius:8px;background:#28243a;margin:12px 0}
-.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap}
-.small{font-size:13px}.login{max-width:520px;margin:12vh auto;text-align:center}
-.msg{border-bottom:1px solid var(--line);padding:10px 0}.msg:last-child{border:0}
+:root{color-scheme:dark;--bg:#13151d;--panel:#1b1e29;--raised:#242839;--line:#2c3144;--text:#e9ebf3;--muted:#9aa0b6;--accent:#5b6af0;--link:#9ea9ff;--ok:#4cc38a;--bad:#ef6a6a;--gone:#7d8398;--r:12px}
+*{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
+:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:6px}
+header{position:sticky;top:0;z-index:5;background:rgba(19,21,29,.92);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
+.bar{max-width:1040px;margin:0 auto;padding:12px 18px;display:flex;align-items:center;gap:18px}
+.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;letter-spacing:-.01em;color:var(--text);white-space:nowrap}
+.brand:hover{text-decoration:none}.brand small{color:var(--muted);font-weight:600;font-size:15px}
+.mark{width:30px;height:30px;border-radius:9px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
+nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}nav::-webkit-scrollbar{display:none}
+nav a{color:var(--muted);font-weight:600;font-size:14px;padding:7px 12px;border-radius:8px;white-space:nowrap}
+nav a:hover{color:var(--text);background:var(--raised);text-decoration:none}nav a.on{color:var(--text);background:var(--raised)}
+.who{color:var(--muted);font-size:13px;white-space:nowrap}
+main{max-width:1040px;margin:28px auto 56px;padding:0 18px}
+h1{font-size:28px;line-height:1.2;letter-spacing:-.02em;font-weight:800;margin:0 0 6px}
+h2{font-size:17px;font-weight:700;letter-spacing:-.01em;margin:0 0 12px}
+p{margin:0 0 12px}.muted{color:var(--muted)}.small{font-size:13px}
+code{background:var(--raised);padding:2px 6px;border-radius:6px;font-size:13px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px;margin-bottom:16px}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin:20px 0;overflow:hidden}
+.stats>*{padding:16px 18px;color:inherit;border-left:1px solid var(--line);display:block}.stats>*:first-child{border-left:0}
+.stats a:hover{background:var(--raised);text-decoration:none}
+.stats .l{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;font-weight:600}
+.stats .n{font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.25;font-variant-numeric:tabular-nums}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--gone);display:inline-block}.dot.open{background:var(--ok)}.dot.closed{background:var(--bad)}
+.sicon{width:46px;height:46px;border-radius:13px;background:var(--raised);display:grid;place-items:center;font-weight:800;font-size:18px;overflow:hidden;flex:none}.sicon img{width:100%;height:100%;object-fit:cover}
+label{display:block;font-weight:600;font-size:14px;color:var(--muted);margin:16px 0 6px}
+input,textarea,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px 12px;font:inherit}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,106,240,.25)}
+input[type=checkbox]{width:auto;margin-right:8px}textarea{min-height:120px;resize:vertical}
+.check{display:flex;align-items:center;font-weight:500;color:var(--text);margin:8px 0}
+button,.button{display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-weight:700;font-size:14px;padding:10px 16px;cursor:pointer;transition:background .15s}
+button:hover,.button:hover{background:#6c7af4;text-decoration:none}
+button.secondary,.button.secondary{background:var(--raised);border-color:var(--line);color:var(--text)}
+button.secondary:hover,.button.secondary:hover{background:#2d3248}
+button.danger{background:transparent;border-color:rgba(239,106,106,.5);color:var(--bad)}button.danger:hover{background:rgba(239,106,106,.12)}
+.actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
+table{width:100%;border-collapse:collapse}
+th{color:var(--muted);font-size:13px;font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
+td{padding:13px 12px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}tr:hover td{background:rgba(255,255,255,.02)}
+.badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;background:var(--raised);color:var(--muted);font-size:12.5px;font-weight:600}
+.badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
+.badge.open{background:rgba(76,195,138,.12);color:var(--ok)}.badge.closed{background:rgba(239,106,106,.12);color:var(--bad)}.badge.deleted{background:rgba(125,131,152,.16);color:var(--gone)}
+.tabs{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;max-width:100%;overflow-x:auto}
+.tabs a{color:var(--muted);font-weight:600;font-size:14px;padding:7px 14px;border-radius:7px}.tabs a:hover{text-decoration:none;color:var(--text)}.tabs a.on{background:var(--raised);color:var(--text)}
+.msg{padding:12px 0;border-bottom:1px solid var(--line)}.msg:last-child{border:0}
+.msg .meta{display:flex;gap:8px;align-items:baseline;margin-bottom:2px}.msg .meta span{color:var(--muted);font-size:12.5px}
 .txt{white-space:pre-wrap;overflow-wrap:anywhere}
-.emb{border-left:3px solid var(--accent);background:var(--panel2);border-radius:6px;padding:8px 12px;margin:6px 0}
-.check{display:flex;align-items:center;font-weight:400;margin:6px 0}
-@media(max-width:720px){header{align-items:flex-start;gap:12px;flex-direction:column;padding:14px}nav{gap:12px}main{margin:20px auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}th,td{padding:9px 5px}.hide-mobile{display:none}}
+.emb{border-left:3px solid var(--accent);background:var(--raised);border-radius:8px;padding:10px 14px;margin:8px 0}
+.flash{padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);margin:0 0 16px}
+.login{max-width:440px;margin:10vh auto 0;text-align:center;padding:32px}
+@media(max-width:720px){.bar{flex-wrap:wrap;gap:8px 12px;padding:10px 14px}.who{order:2;margin-left:auto}nav{order:3;flex-basis:100%}main{margin:20px auto 40px;padding:0 14px}h1{font-size:24px}.card{padding:16px}table{font-size:14px}th,td{padding:11px 8px}.hide-mobile{display:none}.stats{grid-template-columns:repeat(2,1fr)}.stats>*:nth-child(3){border-left:0}.stats>*:nth-child(n+3){border-top:1px solid var(--line)}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header><div class="brand">HANNIBAL <span>CONTROL</span></div>
-<nav>{% if logged_in %}<a href="{{ url_for('choose_server') }}">Overview</a><a href="{{ url_for('tickets') }}">Tickets</a>{% if is_admin %}<a href="{{ url_for('settings_page') }}">Settings</a><a href="{{ url_for('embed_page') }}">Embed Builder</a>{% endif %}<a href="{{ url_for('logout') }}">Logout</a>{% endif %}</nav></header>
+<header><div class="bar">
+<a class="brand" href="{{ url_for('choose_server') if logged_in else url_for('login') }}"><span class="mark">H</span>Hannibal <small>Control</small></a>
+{% if logged_in %}{% set ep = request.endpoint %}<nav>
+<a class="{{ 'on' if ep in ['choose_server','dashboard'] }}" href="{{ url_for('choose_server') }}">Overview</a>
+<a class="{{ 'on' if ep in ['tickets','ticket_detail'] }}" href="{{ url_for('tickets') }}">Tickets</a>
+{% if is_admin %}<a class="{{ 'on' if ep == 'settings_page' }}" href="{{ url_for('settings_page') }}">Settings</a><a class="{{ 'on' if ep == 'embed_page' }}" href="{{ url_for('embed_page') }}">Embed builder</a>{% endif %}
+<a href="{{ url_for('logout') }}">Log out</a></nav><span class="who">{{ session.get('username', '') }}</span>{% endif %}
+</div></header>
 <main>{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
 </body></html>
 """
@@ -370,11 +405,11 @@ def error_page(title, message, status=400):
 # ---------------------------------------------------------------------------
 
 LOGIN_BODY = r"""
-<div class="card login"><div class="brand">HANNIBAL <span>CONTROL</span></div>
-<h1 style="margin-top:22px">Server dashboard</h1>
-<p class="muted">Sign in with Discord to manage your Hannibal ticket system.</p>
-<a class="button" href="{{ url_for('discord_login') }}">Continue with Discord</a>
-<p class="muted small" style="margin-top:20px">Server owners, administrators and members with a configured staff role can sign in.</p></div>
+<div class="card login"><span class="mark" style="margin:0 auto 18px;width:46px;height:46px;font-size:22px">H</span>
+<h1>Sign in to Hannibal</h1>
+<p class="muted">Review tickets, read transcripts and reply to members from your browser.</p>
+<a class="button" style="width:100%;margin-top:8px" href="{{ url_for('discord_login') }}">Sign in with Discord</a>
+<p class="muted small" style="margin:18px 0 0">Open to server owners, administrators and members with a staff role.</p></div>
 """
 
 
@@ -561,13 +596,13 @@ def choose_server():
     <p class="muted">Your servers with Hannibal. Tap Open to see a server's tickets.</p>
     {% for c in cards %}
     <div class="card">
-      <div class="topline"><div><h2 style="margin:0 0 6px">{{ c.guild.name }}</h2><span class="badge open">{{ c.guild.level|capitalize }}</span></div>
+      <div class="topline"><div style="display:flex;align-items:center;gap:14px"><div class="sicon">{% if c.guild.icon %}<img src="https://cdn.discordapp.com/icons/{{ c.guild.id }}/{{ c.guild.icon }}.png?size=96" alt="">{% else %}{{ c.guild.name[:1] }}{% endif %}</div><div><h2 style="margin:0">{{ c.guild.name }}</h2><span class="muted small">{{ c.guild.level|capitalize }} access</span></div></div>
       <a class="button" href="{{ url_for('open_server', guild_id=c.guild.id) }}">Open</a></div>
-      <div class="grid" style="margin:16px 0 0">
-        <div><div class="muted small">Open</div><div class="stat">{{ c.counts.open }}</div></div>
-        <div><div class="muted small">Closed</div><div class="stat">{{ c.counts.closed }}</div></div>
-        <div><div class="muted small">Deleted</div><div class="stat">{{ c.counts.deleted }}</div></div>
-        <div><div class="muted small">Total</div><div class="stat">{{ c.counts.total }}</div></div>
+      <div class="stats" style="margin:18px 0 0">
+        <div><div class="l"><span class="dot open"></span>Open</div><div class="n">{{ c.counts.open }}</div></div>
+        <div><div class="l"><span class="dot closed"></span>Closed</div><div class="n">{{ c.counts.closed }}</div></div>
+        <div><div class="l"><span class="dot"></span>Deleted</div><div class="n">{{ c.counts.deleted }}</div></div>
+        <div><div class="l"><span class="dot" style="background:var(--link)"></span>Total</div><div class="n">{{ c.counts.total }}</div></div>
       </div>
     </div>
     {% else %}
@@ -610,12 +645,12 @@ def dashboard(guild):
             (gid,)
         ).fetchall()
     body = r"""
-    <div class="topline"><div><h1>{{ guild.name }}</h1><p class="muted">Ticket records · <a href="{{ url_for('choose_server') }}">switch server</a></p></div><span class="badge open">{{ guild.level|capitalize }} access</span></div>
-    <div class="grid">
-      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='open') }}"><div class="muted">Open tickets</div><div class="stat">{{ counts.open }}</div></a>
-      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='closed') }}"><div class="muted">Closed tickets</div><div class="stat">{{ counts.closed }}</div></a>
-      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='deleted') }}"><div class="muted">Deleted (old)</div><div class="stat">{{ counts.deleted }}</div></a>
-      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='all') }}"><div class="muted">All tickets</div><div class="stat">{{ counts.total }}</div></a>
+    <div class="topline"><div><h1>{{ guild.name }}</h1><p class="muted">Ticket records for this server. <a href="{{ url_for('choose_server') }}">Switch server</a></p></div><span class="badge open">{{ guild.level|capitalize }} access</span></div>
+    <div class="stats">
+      <a href="{{ url_for('tickets', status='open') }}"><div class="l"><span class="dot open"></span>Open</div><div class="n">{{ counts.open }}</div></a>
+      <a href="{{ url_for('tickets', status='closed') }}"><div class="l"><span class="dot closed"></span>Closed</div><div class="n">{{ counts.closed }}</div></a>
+      <a href="{{ url_for('tickets', status='deleted') }}"><div class="l"><span class="dot"></span>Deleted</div><div class="n">{{ counts.deleted }}</div></a>
+      <a href="{{ url_for('tickets', status='all') }}"><div class="l"><span class="dot" style="background:var(--link)"></span>All tickets</div><div class="n">{{ counts.total }}</div></a>
     </div>
     {% if legacy %}<div class="card"><h2>Older tickets found</h2><p class="muted">{{ legacy }} ticket(s) were created before Hannibal tracked servers, so they aren't linked to any server. If they belong to {{ guild.name }}, import them.</p>
     <form method="post" action="{{ url_for('import_legacy') }}">{{ csrf }}<button type="submit">Import older tickets</button></form></div>{% endif %}
@@ -662,9 +697,7 @@ def tickets(guild):
             ).fetchall()
     body = r"""
     <div class="topline"><div><h1>Tickets</h1><p class="muted">Latest 250 tickets for {{ guild.name }}.</p></div>
-    <form method="get"><select name="status" onchange="this.form.submit()">
-    {% for value, label in [('all','All statuses'),('open','Open'),('closed','Closed'),('deleted','Deleted')] %}<option value="{{ value }}" {% if status==value %}selected{% endif %}>{{ label }}</option>{% endfor %}
-    </select></form></div>
+    <div class="tabs">{% for value, label in [('all','All'),('open','Open'),('closed','Closed'),('deleted','Deleted')] %}<a class="{{ 'on' if status==value }}" href="{{ url_for('tickets', status=value) }}">{{ label }}</a>{% endfor %}</div></div>
     <div class="card">{% if rows %}<table><tr><th>Ticket</th><th>Category</th><th>Status</th><th class="hide-mobile">Owner ID</th><th>Claimed by</th><th>Record</th></tr>
     {% for t in rows %}<tr><td><a href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}">#{{ "%04d"|format(t.ticket_id) }}</a></td><td>{{ t.category }}</td><td><span class="badge {{ t.status }}">{{ t.status }}</span></td><td class="hide-mobile">{{ t.user_id }}</td><td>{{ t.claimed_by or "—" }}</td><td><a href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}{% if t.status != 'open' %}#transcript{% endif %}">{% if t.status == 'open' %}Chat{% else %}Transcript{% endif %}</a></td></tr>{% endfor %}</table>{% else %}<p class="muted">No tickets in this filter.</p>{% endif %}</div>
     """
@@ -995,7 +1028,7 @@ def ticket_detail(guild, ticket_id):
     else:
         has_transcript = get_transcript_html(ticket) is not None
     body = r"""
-    <div class="topline"><div><h1>Ticket #{{ "%04d"|format(ticket.ticket_id) }}</h1><p class="muted">{{ ticket.category }} · <span class="badge {{ ticket.status }}">{{ ticket.status }}</span></p></div><a href="{{ url_for('tickets') }}">← Back to tickets</a></div>
+    <div class="topline"><div><h1>Ticket #{{ "%04d"|format(ticket.ticket_id) }}</h1><p class="muted">{{ ticket.category }} &nbsp;<span class="badge {{ ticket.status }}">{{ ticket.status }}</span></p></div><a href="{{ url_for('tickets') }}">← Back to tickets</a></div>
     <div class="card"><p><b>Owner ID:</b> {{ ticket.user_id }}</p><p><b>Channel ID:</b> {{ ticket.channel_id }}</p><p><b>Claimed by:</b> {{ ticket.claimed_by or "Unclaimed" }}</p><p><b>Created:</b> {{ ticket.created_at }}</p><p><b>Closed:</b> {{ ticket.closed_at or "—" }}</p>
     <div class="actions">
     {% if ticket.status == 'open' %}
@@ -1011,7 +1044,7 @@ def ticket_detail(guild, ticket_id):
     <div class="card"><h2>Conversation</h2>
     {% if messages is none %}<p class="muted">The channel could not be read (it may be deleted, or the bot lacks access).</p>
     {% elif not messages %}<p class="muted">No messages.</p>
-    {% else %}{% for m in messages %}<div class="msg"><div class="muted small">{{ m.author }} · {{ m.time }} UTC</div>
+    {% else %}{% for m in messages %}<div class="msg"><div class="meta"><b>{{ m.author }}</b><span>{{ m.time }} UTC</span></div>
       {% if m.content %}<div class="txt">{{ m.content }}</div>{% endif %}
       {% for e in m.embeds %}<div class="emb">{% if e.title %}<b>{{ e.title }}</b>{% endif %}{% if e.description %}<div class="txt">{{ e.description }}</div>{% endif %}{% for f in e.fields %}<div class="txt" style="margin-top:6px"><b>{{ f.name }}</b><br>{{ f.value }}</div>{% endfor %}</div>{% endfor %}
       {% for a in m.attachments %}<div><a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">📎 {{ a.name }}</a></div>{% endfor %}
