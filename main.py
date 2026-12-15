@@ -45,25 +45,21 @@ class CustomBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self):
-    database.setup_database()
+        database.setup_database()
+        dashboard.start_dashboard()
 
-    import dashboard
-    dashboard.start_dashboard()
+        self.add_view(TicketPanelView())
+        self.add_view(TicketOpenView())
+        self.add_view(TicketClosedView())
 
-    async def setup_hook(self):
-    database.setup_database()
+        await self.tree.sync()
 
-    import dashboard
-    dashboard.start_dashboard()
+        if not delete_expired_tickets.is_running():
+            delete_expired_tickets.start()
 
-    # Keep all your existing code below
-
-    self.add_view(TicketPanelView())
-    self.add_view(TicketControlView())
-    self.add_view(ClosedTicketView())
-
-    await self.tree.sync()
-    print("Hannibal commands synced.")
+    async def on_ready(self):
+        dashboard.set_bot_guild_ids(g.id for g in self.guilds)
+        print(f"Hannibal connected as {self.user}")
 
         # Start the web dashboard.
         dashboard.start_dashboard()
