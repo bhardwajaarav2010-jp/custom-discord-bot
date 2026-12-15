@@ -41,6 +41,8 @@ from markupsafe import Markup
 from werkzeug.middleware.proxy_fix import ProxyFix
 from waitress import serve
 
+import welcome
+
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 DB_PATH = os.path.join(BASE_DIR, "hannibal.db")
 API = "https://discord.com/api/v10"
@@ -400,7 +402,8 @@ main{padding:22px 14px 56px}h1{font-size:25px}.card{padding:16px}table{font-size
 <a class="{{ 'on' if ep == 'dashboard' }}" href="{{ url_for('dashboard') }}"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Overview</a>
 <a class="{{ 'on' if ep in ['tickets','ticket_detail'] }}" href="{{ url_for('tickets') }}"><svg viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M13 5v14" stroke-dasharray="2 3"/></svg>Tickets</a>
 {% if is_admin %}<a class="{{ 'on' if ep == 'settings_page' }}" href="{{ url_for('settings_page') }}"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a>
-<a class="{{ 'on' if ep == 'embed_page' }}" href="{{ url_for('embed_page') }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Embed builder</a>{% endif %}
+<a class="{{ 'on' if ep == 'embed_page' }}" href="{{ url_for('embed_page') }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Embed builder</a>
+<a class="{{ 'on' if ep == 'welcome_page' }}" href="{{ url_for('welcome_page') }}"><svg viewBox="0 0 24 24"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M19 8v6M22 11h-6"/></svg>Welcome &amp; leave</a>{% endif %}
 </nav>
 <div class="me"><span class="av">{{ session.get('username', '?')[:1]|upper }}</span><div>{{ session.get('username', '') }}<small>{{ (session.get('level') or 'member')|capitalize }}</small></div><a href="{{ url_for('logout') }}" title="Log out" aria-label="Log out"><svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/></svg></a></div>
 </aside>
@@ -1466,6 +1469,242 @@ def embed_page(guild):
     <p style="margin-top:16px"><button type="submit">Publish embed</button></p></form></div>
     """
     return page("Embed builder", body, guild=guild, channels=channels, csrf=csrf_field())
+
+
+# ---------------------------------------------------------------------------
+# Welcome & leave messages (admin only)
+# ---------------------------------------------------------------------------
+
+def avatar_url_for(user):
+    """CDN avatar URL from a Discord user object (falls back to default)."""
+    if user and user.get("avatar"):
+        ext = "gif" if user["avatar"].startswith("a_") else "png"
+        return f"https://cdn.discordapp.com/avatars/{user['id']}/{user['avatar']}.{ext}?size=256"
+    index = (int(user["id"]) >> 22) % 6 if user else 0
+    return f"https://cdn.discordapp.com/embed/avatars/{index}.png"
+
+
+def send_test_message(guild, kind, config):
+    """Send the saved message to its channel using the admin as the sample member."""
+    gid = guild["id"]
+    if not config["channel_id"]:
+        raise ValueError("Choose a channel first.")
+
+    user_id = session["user_id"]
+    member = api("GET", f"/guilds/{gid}/members/{user_id}", bot=True) or {}
+    user = member.get("user") or {"id": user_id, "username": session.get("username", "user")}
+    info = api("GET", f"/guilds/{gid}?with_counts=true", bot=True) or {}
+
+    username = user.get("username", "user")
+    ctx = {
+        "user": f"<@{user_id}>",
+        "username": username,
+        "displayname": member.get("nick") or user.get("global_name") or username,
+        "user_id": user_id,
+        "server": info.get("name") or guild.get("name", "this server"),
+        "membercount": info.get("approximate_member_count", "?"),
+    }
+    content, embed = welcome.build_message(config, ctx, avatar_url=avatar_url_for(user))
+    payload = {"allowed_mentions": {"parse": ["users"]}}
+    if content:
+        payload["content"] = content
+    if embed:
+        payload["embeds"] = [embed]
+    api("POST", f"/channels/{config['channel_id']}/messages", bot=True, json=payload)
+
+
+@app.route("/welcome", methods=["GET", "POST"])
+@guild_required(admin_only=True)
+def welcome_page(guild):
+    gid = int(guild["id"])
+    kind = request.values.get("kind", "welcome")
+    if kind not in welcome.KINDS:
+        kind = "welcome"
+
+    if request.method == "POST":
+        check_csrf()
+        try:
+            channels, _ = guild_channels_and_roles(gid)
+            config = welcome.parse_form(
+                request.form, kind, {int(c["id"]) for c in channels}
+            )
+            welcome.save_config(gid, kind, config)
+            if request.form.get("action") == "test":
+                send_test_message(guild, kind, config)
+                flash(f"Saved, and a test {kind} message was sent.")
+            else:
+                flash(f"{kind.capitalize()} message saved.")
+        except (ValueError, requests.RequestException, RuntimeError) as error:
+            flash(f"Not saved: {str(error)[:180]}")
+        return redirect(url_for("welcome_page", kind=kind))
+
+    try:
+        channels, _ = guild_channels_and_roles(gid)
+    except (requests.RequestException, RuntimeError):
+        channels = []
+        flash("Could not load channels from Discord.")
+
+    cfg = welcome.get_config(gid, kind)
+    body = r"""
+    <h1>Welcome &amp; leave</h1>
+    <p class="muted">Messages Hannibal posts when someone joins or leaves the server.</p>
+    <div class="tabs" style="margin-bottom:16px;width:max-content">
+      <a class="{{ 'on' if kind == 'welcome' }}" href="{{ url_for('welcome_page', kind='welcome') }}">Welcome</a>
+      <a class="{{ 'on' if kind == 'leave' }}" href="{{ url_for('welcome_page', kind='leave') }}">Leave</a>
+    </div>
+
+    <style>
+    .wl{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:16px;align-items:start}
+    .wl .card{margin-bottom:0}.wl label:first-child{margin-top:0}
+    .wl .sticky{position:sticky;top:20px}
+    .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+    input[type=color]{padding:3px;height:44px;cursor:pointer}
+    .pv{background:#313338;border-radius:12px;padding:16px;color:#dbdee1;font:14px/1.4 system-ui,sans-serif}
+    .pv .who{display:flex;gap:12px}
+    .pv .pav{width:40px;height:40px;border-radius:50%;background:linear-gradient(145deg,#5865f2,#3b46c4);flex:none;display:grid;place-items:center;color:#fff;font-weight:800}
+    .pv .name{font-weight:600;color:#fff}.pv .tag{background:#5865f2;color:#fff;font-size:10px;font-weight:700;border-radius:4px;padding:1px 5px;margin-left:6px;vertical-align:1px}
+    .pv .body{min-width:0;flex:1}.pv .txt{margin:2px 0 6px;overflow-wrap:anywhere}
+    .pv .mention{background:rgba(88,101,242,.3);color:#c9cdfb;border-radius:4px;padding:0 3px}
+    .pv .e{position:relative;background:#2b2d31;border-left:4px solid #5865f2;border-radius:4px;padding:10px 12px 12px;max-width:440px;display:grid;gap:6px;overflow:hidden}
+    .pv .e .eth{position:absolute;top:10px;right:12px;width:60px;height:60px;border-radius:6px;object-fit:cover}
+    .pv .e .ea{font-size:13px;font-weight:600;color:#fff}.pv .e .et{font-weight:700;color:#fff;font-size:15px;overflow-wrap:anywhere}
+    .pv .e .ed{font-size:13.5px;overflow-wrap:anywhere}.pv .e .ei{width:100%;border-radius:4px;margin-top:4px}
+    .pv .e .ef{font-size:12px;color:#b5bac1}
+    .pv .e.has-thumb .et,.pv .e.has-thumb .ed,.pv .e.has-thumb .ea{padding-right:72px}
+    .pv .empty{color:#949ba4;font-style:italic}
+    .ph{display:flex;flex-wrap:wrap;gap:6px;margin:6px 0 0}.ph code{cursor:pointer}
+    @media(max-width:900px){.wl{grid-template-columns:1fr}.wl .sticky{position:static}.row2{grid-template-columns:1fr}}
+    </style>
+
+    <form method="post" id="wf">{{ csrf }}<input type="hidden" name="kind" value="{{ kind }}">
+    <div class="wl">
+      <div class="card">
+        <label class="check"><input type="checkbox" name="enabled" {% if cfg.enabled %}checked{% endif %}>
+          Send a {{ kind }} message</label>
+
+        <label>Channel</label>
+        <select name="channel_id"><option value="">— choose a channel —</option>
+        {% for c in channels %}<option value="{{ c.id }}" {% if cfg.channel_id|string == c.id %}selected{% endif %}>#{{ c.name }}</option>{% endfor %}</select>
+
+        <label>Message type</label>
+        <select name="mode" id="f-mode">
+          <option value="text" {% if cfg.mode == 'text' %}selected{% endif %}>Normal text only</option>
+          <option value="embed" {% if cfg.mode == 'embed' %}selected{% endif %}>Embed only</option>
+          <option value="both" {% if cfg.mode == 'both' %}selected{% endif %}>Text + embed</option>
+        </select>
+
+        <div id="sec-text">
+          <label>Message text</label>
+          <textarea name="content" id="f-content" maxlength="2000" style="min-height:90px">{{ cfg.content }}</textarea>
+        </div>
+
+        <div id="sec-embed">
+          <label>Embed title</label><input name="embed_title" id="f-title" maxlength="256" value="{{ cfg.embed_title }}">
+          <label>Embed description</label><textarea name="embed_description" id="f-desc" maxlength="4096">{{ cfg.embed_description }}</textarea>
+          <div class="row2">
+            <div><label>Colour</label><input type="color" name="embed_color" id="f-color" value="#{{ cfg.embed_color }}"></div>
+            <div><label>Author name</label><input name="embed_author" id="f-author" maxlength="256" value="{{ cfg.embed_author }}"></div>
+          </div>
+          <label>Footer</label><input name="embed_footer" id="f-footer" maxlength="2048" value="{{ cfg.embed_footer }}">
+          <label class="check"><input type="checkbox" name="use_avatar" id="f-avatar" {% if cfg.use_avatar %}checked{% endif %}>
+            Use the member's avatar as the thumbnail</label>
+          <label>Thumbnail URL <span class="muted small">(optional, replaces the avatar)</span></label>
+          <input name="embed_thumbnail" id="f-thumb" type="url" value="{{ cfg.embed_thumbnail }}">
+          <label>Main image URL <span class="muted small">(optional)</span></label>
+          <input name="embed_image" id="f-image" type="url" value="{{ cfg.embed_image }}">
+        </div>
+
+        <p class="muted small" style="margin:16px 0 0">Placeholders (click to copy):</p>
+        <div class="ph">{% for key, desc in placeholders %}<code title="{{ desc }}">{{ key }}</code>{% endfor %}</div>
+        {% if kind == 'leave' %}<p class="muted small" style="margin-top:10px">Tip: for leave messages use <code>{username}</code> rather than <code>{user}</code>, since a mention of someone who left can show as a raw ID.</p>{% endif %}
+
+        <div class="actions">
+          <button type="submit" name="action" value="save">Save</button>
+          <button type="submit" name="action" value="test" class="secondary">Save &amp; send test</button>
+        </div>
+      </div>
+
+      <div class="card sticky">
+        <h2>Preview</h2>
+        <div class="pv" id="pv"></div>
+        <p class="muted small" style="margin:10px 0 0">Preview uses sample values. The test button posts a real message to the channel, using you as the sample member.</p>
+      </div>
+    </div></form>
+
+    {% raw %}
+    <script>
+    (function () {
+      var $ = function (id) { return document.getElementById(id); };
+      var sample = { user: "@Hannibal Fan", username: "HannibalFan", displayname: "Hannibal Fan",
+                     user_id: "123456789012345678", server: {% endraw %}{{ guild_name|tojson }}{% raw %}, membercount: "128" };
+
+      function esc(t) {
+        return t.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+      }
+      function fill(t) {
+        Object.keys(sample).forEach(function (k) { t = t.split("{" + k + "}").join(sample[k]); });
+        return t;
+      }
+      function md(t) {
+        t = esc(fill(t));
+        t = t.replace(/@Hannibal Fan/g, '<span class="mention">@Hannibal Fan</span>');
+        t = t.replace(/\*\*([^*]+)\*\*/g, "<b>$1</b>")
+             .replace(/__([^_]+)__/g, "<u>$1</u>")
+             .replace(/\*([^*]+)\*/g, "<i>$1</i>")
+             .replace(/`([^`]+)`/g, "<code>$1</code>");
+        return t.replace(/\n/g, "<br>");
+      }
+      function safeUrl(u) { return /^https?:\/\//i.test(u) ? u.replace(/"/g, "%22") : ""; }
+
+      function render() {
+        var mode = $("f-mode").value;
+        $("sec-text").style.display = mode === "embed" ? "none" : "";
+        $("sec-embed").style.display = mode === "text" ? "none" : "";
+
+        var html = "";
+        if (mode !== "embed") {
+          var txt = $("f-content").value;
+          html += '<div class="txt">' + (txt.trim() ? md(txt) : '<span class="empty">No message text yet</span>') + "</div>";
+        }
+        if (mode !== "text") {
+          var title = $("f-title").value, desc = $("f-desc").value, author = $("f-author").value,
+              footer = $("f-footer").value, thumb = safeUrl($("f-thumb").value), img = safeUrl($("f-image").value);
+          var hasThumb = !!thumb || $("f-avatar").checked;
+          html += '<div class="e' + (hasThumb ? " has-thumb" : "") + '" style="border-left-color:' + $("f-color").value + '">';
+          if (hasThumb) {
+            html += thumb ? '<img class="eth" src="' + thumb + '" alt="">'
+                          : '<div class="eth pav" style="width:60px;height:60px;border-radius:6px">H</div>';
+          }
+          if (author) html += '<div class="ea">' + md(author) + "</div>";
+          if (title) html += '<div class="et">' + md(title) + "</div>";
+          if (desc) html += '<div class="ed">' + md(desc) + "</div>";
+          if (img) html += '<img class="ei" src="' + img + '" alt="">';
+          if (footer) html += '<div class="ef">' + md(footer) + "</div>";
+          if (!title && !desc && !img && !author && !footer) html += '<div class="empty">Empty embed</div>';
+          html += "</div>";
+        }
+        $("pv").innerHTML = '<div class="who"><div class="pav">H</div><div class="body"><div><span class="name">Hannibal</span><span class="tag">BOT</span></div>' + html + "</div></div>";
+      }
+
+      document.getElementById("wf").addEventListener("input", render);
+      document.getElementById("wf").addEventListener("change", render);
+      document.querySelectorAll(".ph code").forEach(function (el) {
+        el.addEventListener("click", function () {
+          if (navigator.clipboard) navigator.clipboard.writeText(el.textContent);
+          el.style.outline = "2px solid var(--gold)";
+          setTimeout(function () { el.style.outline = ""; }, 600);
+        });
+      });
+      render();
+    })();
+    </script>
+    {% endraw %}
+    """
+    return page(
+        "Welcome & leave", body, guild=guild, kind=kind, cfg=cfg,
+        channels=channels, csrf=csrf_field(), placeholders=welcome.PLACEHOLDERS,
+        guild_name=guild.get("name", "Your Server"),
+    )
 
 
 # ---------------------------------------------------------------------------
