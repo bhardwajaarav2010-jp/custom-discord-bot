@@ -392,15 +392,39 @@ def login():
     return page("Login", LOGIN_BODY)
 
 
+def current_redirect_uri():
+    """Built from the address the browser is actually using, so a wrong
+    DASHBOARD_REDIRECT_URI env var can't break login. Set
+    DASHBOARD_REDIRECT_FORCE=1 to use the env var instead."""
+    if os.getenv("DASHBOARD_REDIRECT_FORCE", "").strip() == "1" and REDIRECT_URI:
+        return REDIRECT_URI
+    return url_for(
+        "callback", _external=True,
+        _scheme="https" if COOKIE_SECURE else "http"
+    )
+
+
 @app.route("/login/discord")
 def discord_login():
-    if not all([CLIENT_ID, CLIENT_SECRET, BOT_TOKEN, REDIRECT_URI, SECRET_KEY]):
-        return "Dashboard environment variables are incomplete.", 500
+    missing = [
+        name for name, value in [
+            ("DISCORD_CLIENT_ID", CLIENT_ID),
+            ("DISCORD_CLIENT_SECRET", CLIENT_SECRET),
+            ("DISCORD_TOKEN", BOT_TOKEN),
+        ] if not value
+    ]
+    if missing:
+        return error_page(
+            "Setup incomplete",
+            "Missing environment variables: " + ", ".join(missing), 500
+        )
+    redirect_uri = current_redirect_uri()
     state = secrets.token_urlsafe(32)
     session["oauth_state"] = state
+    session["oauth_redirect"] = redirect_uri
     query = urlencode({
         "client_id": CLIENT_ID,
-        "redirect_uri": REDIRECT_URI,
+        "redirect_uri": redirect_uri,
         "response_type": "code",
         "scope": "identify guilds",
         "state": state,
@@ -419,6 +443,7 @@ def callback():
         )
 
     expected = str(session.pop("oauth_state", ""))
+    redirect_uri = session.pop("oauth_redirect", "") or current_redirect_uri()
     received = str(request.args.get("state", ""))
     if not expected or not secrets.compare_digest(received, expected):
         return error_page(
@@ -439,7 +464,7 @@ def callback():
                 "client_secret": CLIENT_SECRET,
                 "grant_type": "authorization_code",
                 "code": code,
-                "redirect_uri": REDIRECT_URI,
+                "redirect_uri": redirect_uri,
             },
             headers={"Content-Type": "application/x-www-form-urlencoded"},
             timeout=20,
@@ -1164,6 +1189,33 @@ def embed_page(guild):
 # ---------------------------------------------------------------------------
 # Debug + error pages
 # ---------------------------------------------------------------------------
+
+@app.route("/status")
+def status():
+    """Non-secret diagnostics. Reload twice to confirm cookies work."""
+    cookie_received = "hannibal_session" in request.cookies
+    session["probe"] = "1"
+    session.permanent = True
+    with BOT_GUILD_IDS_LOCK:
+        guild_count = len(BOT_GUILD_IDS)
+    return {
+        "add_this_exact_url_in_discord_portal_redirects": current_redirect_uri(),
+        "env_redirect_value_ignored": REDIRECT_URI,
+        "missing_env": [
+            n for n, v in [
+                ("DISCORD_CLIENT_ID", CLIENT_ID),
+                ("DISCORD_CLIENT_SECRET", CLIENT_SECRET),
+                ("DISCORD_TOKEN", BOT_TOKEN),
+            ] if not v
+        ],
+        "cookie_received_reload_to_confirm": cookie_received,
+        "logged_in": bool(get_session_data()),
+        "bot_guilds_loaded": guild_count,
+        "request_scheme": request.scheme,
+        "request_host": request.host,
+        "x_forwarded_proto": request.headers.get("X-Forwarded-Proto"),
+    }
+
 
 if DEBUG:
     @app.route("/debug-config")
