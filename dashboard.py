@@ -317,7 +317,7 @@ header{min-height:64px;border-bottom:1px solid var(--line);display:flex;align-it
 nav{display:flex;gap:16px;flex-wrap:wrap}nav a{color:var(--muted);font-size:14px}
 main{max-width:1120px;margin:30px auto;padding:0 18px}
 h1{font-size:27px;margin:0 0 8px}h2{font-size:18px;margin:0 0 12px}
-.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;margin:22px 0}
+.muted{color:var(--muted)}.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:14px;margin:22px 0}
 .card{background:var(--panel);border:1px solid var(--line);border-radius:13px;padding:18px;margin-bottom:14px}
 .stat{font-size:30px;font-weight:800;margin-top:5px}
 label{display:block;font-weight:650;margin:14px 0 6px}
@@ -337,10 +337,10 @@ th{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.07
 .txt{white-space:pre-wrap;overflow-wrap:anywhere}
 .emb{border-left:3px solid var(--accent);background:var(--panel2);border-radius:6px;padding:8px 12px;margin:6px 0}
 .check{display:flex;align-items:center;font-weight:400;margin:6px 0}
-@media(max-width:720px){header{align-items:flex-start;gap:12px;flex-direction:column;padding:14px}nav{gap:12px}main{margin:20px auto}.grid{grid-template-columns:1fr}table{font-size:13px}th,td{padding:9px 5px}.hide-mobile{display:none}}
+@media(max-width:720px){header{align-items:flex-start;gap:12px;flex-direction:column;padding:14px}nav{gap:12px}main{margin:20px auto}.grid{grid-template-columns:repeat(2,minmax(0,1fr))}table{font-size:13px}th,td{padding:9px 5px}.hide-mobile{display:none}}
 </style></head><body>
 <header><div class="brand">HANNIBAL <span>CONTROL</span></div>
-<nav>{% if logged_in %}<a href="{{ url_for('dashboard') }}">Overview</a><a href="{{ url_for('tickets') }}">Tickets</a>{% if is_admin %}<a href="{{ url_for('settings_page') }}">Settings</a><a href="{{ url_for('embed_page') }}">Embed Builder</a>{% endif %}<a href="{{ url_for('choose_server') }}">Server</a><a href="{{ url_for('logout') }}">Logout</a>{% endif %}</nav></header>
+<nav>{% if logged_in %}<a href="{{ url_for('choose_server') }}">Overview</a><a href="{{ url_for('tickets') }}">Tickets</a>{% if is_admin %}<a href="{{ url_for('settings_page') }}">Settings</a><a href="{{ url_for('embed_page') }}">Embed Builder</a>{% endif %}<a href="{{ url_for('logout') }}">Logout</a>{% endif %}</nav></header>
 <main>{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
 </body></html>
 """
@@ -525,6 +525,26 @@ def logout():
 # Server selection
 # ---------------------------------------------------------------------------
 
+def guild_counts(guild_id):
+    with db_connect() as db:
+        rows = db.execute(
+            "SELECT status, COUNT(*) n FROM tickets WHERE guild_id=? GROUP BY status",
+            (int(guild_id),)
+        ).fetchall()
+    counts = {"open": 0, "closed": 0, "deleted": 0}
+    for row in rows:
+        counts[row["status"]] = row["n"]
+    counts["total"] = sum(counts.values())
+    return counts
+
+
+def legacy_ticket_count():
+    with db_connect() as db:
+        return db.execute(
+            "SELECT COUNT(*) n FROM tickets WHERE guild_id=0"
+        ).fetchone()["n"]
+
+
 @app.route("/servers")
 @require_login
 def choose_server():
@@ -535,34 +555,39 @@ def choose_server():
             "Could not verify access",
             "Discord could not confirm your servers. Sign in again.", 503
         )
+    cards = [{"guild": g, "counts": guild_counts(g["id"])} for g in guilds]
     body = r"""
-    <h1>Select a server</h1>
-    <p class="muted">Servers where Hannibal is installed and you are an admin or staff member.</p>
-    {% if guilds %}
-    <div class="card"><form method="post" action="{{ url_for('select_server') }}">{{ csrf }}
-    <label>Discord server</label><select name="guild_id" required>
-    {% for g in guilds %}<option value="{{ g.id }}">{{ g.name }} ({{ g.level }})</option>{% endfor %}
-    </select><p><button type="submit">Open dashboard</button></p></form></div>
+    <h1>Overview</h1>
+    <p class="muted">Your servers with Hannibal. Tap Open to see a server's tickets.</p>
+    {% for c in cards %}
+    <div class="card">
+      <div class="topline"><div><h2 style="margin:0 0 6px">{{ c.guild.name }}</h2><span class="badge open">{{ c.guild.level|capitalize }}</span></div>
+      <a class="button" href="{{ url_for('open_server', guild_id=c.guild.id) }}">Open</a></div>
+      <div class="grid" style="margin:16px 0 0">
+        <div><div class="muted small">Open</div><div class="stat">{{ c.counts.open }}</div></div>
+        <div><div class="muted small">Closed</div><div class="stat">{{ c.counts.closed }}</div></div>
+        <div><div class="muted small">Deleted</div><div class="stat">{{ c.counts.deleted }}</div></div>
+        <div><div class="muted small">Total</div><div class="stat">{{ c.counts.total }}</div></div>
+      </div>
+    </div>
     {% else %}
-    <div class="card">No eligible server found. Make sure Hannibal is in the server and that you are an administrator or have a staff role set with /ticket-setup.</div>
-    {% endif %}
+    <div class="card">No eligible server found. Make sure Hannibal is in the server and that you are an administrator or have a staff role set in Settings or with /ticket-setup.</div>
+    {% endfor %}
     """
-    return page("Select server", body, guilds=guilds, csrf=csrf_field())
+    return page("Overview", body, cards=cards)
 
 
-@app.route("/servers/select", methods=["POST"])
+@app.route("/servers/<guild_id>/open")
 @require_login
-def select_server():
-    check_csrf()
-    wanted = str(request.form.get("guild_id", ""))
+def open_server(guild_id):
     try:
         guilds = eligible_guilds(force=True)
     except (requests.RequestException, RuntimeError):
         return error_page("Could not verify access", "Try again in a moment.", 503)
-    match = next((g for g in guilds if str(g["id"]) == wanted), None)
+    match = next((g for g in guilds if str(g["id"]) == str(guild_id)), None)
     if not match:
         abort(403)
-    session["guild_id"] = wanted
+    session["guild_id"] = str(match["id"])
     session["guild_name"] = match["name"]
     session["level"] = match["level"]
     return redirect(url_for("dashboard"))
@@ -576,34 +601,44 @@ def select_server():
 @guild_required()
 def dashboard(guild):
     gid = int(guild["id"])
+    counts = guild_counts(gid)
+    legacy = legacy_ticket_count() if guild["level"] == "admin" else 0
     with db_connect() as db:
-        def count(where, *args):
-            return db.execute(
-                f"SELECT COUNT(*) n FROM tickets WHERE guild_id=? {where}",
-                (gid, *args)
-            ).fetchone()["n"]
-        opened = count("AND status='open'")
-        closed = count("AND status='closed'")
-        total = count("")
         recent = db.execute(
             "SELECT ticket_id,user_id,category,status,claimed_by,created_at "
-            "FROM tickets WHERE guild_id=? ORDER BY ticket_id DESC LIMIT 8",
+            "FROM tickets WHERE guild_id=? ORDER BY ticket_id DESC LIMIT 10",
             (gid,)
         ).fetchall()
     body = r"""
-    <div class="topline"><div><h1>Overview</h1><p class="muted">{{ guild.name }} · Hannibal Control Panel</p></div><span class="badge open">{{ guild.level|capitalize }} access</span></div>
+    <div class="topline"><div><h1>{{ guild.name }}</h1><p class="muted">Ticket records · <a href="{{ url_for('choose_server') }}">switch server</a></p></div><span class="badge open">{{ guild.level|capitalize }} access</span></div>
     <div class="grid">
-      <div class="card"><div class="muted">Open tickets</div><div class="stat">{{ opened }}</div></div>
-      <div class="card"><div class="muted">Closed tickets</div><div class="stat">{{ closed }}</div></div>
-      <div class="card"><div class="muted">All tickets</div><div class="stat">{{ total }}</div></div>
+      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='open') }}"><div class="muted">Open tickets</div><div class="stat">{{ counts.open }}</div></a>
+      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='closed') }}"><div class="muted">Closed tickets</div><div class="stat">{{ counts.closed }}</div></a>
+      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='deleted') }}"><div class="muted">Deleted (old)</div><div class="stat">{{ counts.deleted }}</div></a>
+      <a class="card" style="display:block;color:inherit" href="{{ url_for('tickets', status='all') }}"><div class="muted">All tickets</div><div class="stat">{{ counts.total }}</div></a>
     </div>
+    {% if legacy %}<div class="card"><h2>Older tickets found</h2><p class="muted">{{ legacy }} ticket(s) were created before Hannibal tracked servers, so they aren't linked to any server. If they belong to {{ guild.name }}, import them.</p>
+    <form method="post" action="{{ url_for('import_legacy') }}">{{ csrf }}<button type="submit">Import older tickets</button></form></div>{% endif %}
     <div class="card"><div class="topline"><h2>Recent tickets</h2><a href="{{ url_for('tickets') }}">View all</a></div>
     {% if recent %}<table><tr><th>ID</th><th>Category</th><th>Status</th><th class="hide-mobile">Owner</th></tr>
     {% for t in recent %}<tr><td><a href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}">#{{ "%04d"|format(t.ticket_id) }}</a></td><td>{{ t.category }}</td><td><span class="badge {{ t.status }}">{{ t.status }}</span></td><td class="hide-mobile"><code>{{ t.user_id }}</code></td></tr>{% endfor %}</table>
     {% else %}<p class="muted">No tickets have been created yet.</p>{% endif %}</div>
     """
-    return page("Overview", body, guild=guild, opened=opened,
-                closed=closed, total=total, recent=recent)
+    return page("Overview", body, guild=guild, counts=counts, legacy=legacy,
+                recent=recent, csrf=csrf_field())
+
+
+@app.route("/legacy/import", methods=["POST"])
+@guild_required(admin_only=True)
+def import_legacy(guild):
+    check_csrf()
+    with db_connect() as db:
+        cursor = db.execute(
+            "UPDATE tickets SET guild_id=? WHERE guild_id=0", (int(guild["id"]),)
+        )
+        imported = cursor.rowcount
+    flash(f"Imported {imported} older ticket(s) into {guild['name']}.")
+    return redirect(url_for("dashboard"))
 
 
 @app.route("/tickets")
@@ -1235,6 +1270,21 @@ if DEBUG:
             "cookie_received": "hannibal_session" in request.cookies,
             "session_keys": sorted(session.keys()),
         }
+
+
+@app.after_request
+def no_cache_and_log(response):
+    response.headers["Cache-Control"] = "no-store"
+    location = response.headers.get("Location", "")
+    print(
+        f"[dashboard] {request.method} {request.path} -> {response.status_code}"
+        f"{' to ' + location if location else ''}"
+        f" | cookie={'yes' if 'hannibal_session' in request.cookies else 'no'}"
+        f" login={'yes' if session.get('auth_id') else 'no'}"
+        f" server={'yes' if session.get('guild_id') else 'no'}",
+        flush=True,
+    )
+    return response
 
 
 @app.errorhandler(400)
