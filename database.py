@@ -55,6 +55,26 @@ def setup_database():
             )
         """)
 
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS welcome_messages (
+                guild_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                enabled INTEGER NOT NULL DEFAULT 0,
+                channel_id INTEGER,
+                mode TEXT NOT NULL DEFAULT 'embed',
+                content TEXT NOT NULL DEFAULT '',
+                embed_title TEXT NOT NULL DEFAULT '',
+                embed_description TEXT NOT NULL DEFAULT '',
+                embed_color TEXT NOT NULL DEFAULT '5865F2',
+                embed_footer TEXT NOT NULL DEFAULT '',
+                embed_author TEXT NOT NULL DEFAULT '',
+                embed_thumbnail TEXT NOT NULL DEFAULT '',
+                embed_image TEXT NOT NULL DEFAULT '',
+                use_avatar INTEGER NOT NULL DEFAULT 1,
+                PRIMARY KEY (guild_id, kind)
+            )
+        """)
+
         columns = {
             row[1] for row in db.execute("PRAGMA table_info(tickets)").fetchall()
         }
