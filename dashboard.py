@@ -362,7 +362,7 @@ def error_page(title, message, status=400):
         "<div class='card'><h1>{{ title }}</h1><p>{{ message }}</p>"
         "<p><a class='button' href='{{ url_for(\"login\") }}'>Back to login</a></p></div>"
     )
-    return page(title, body, title=title, message=message), status
+    return page(title, body, message=message), status
 
 
 # ---------------------------------------------------------------------------
