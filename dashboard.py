@@ -306,77 +306,109 @@ def guild_required(admin_only=False):
 
 SHELL = r"""
 <!doctype html><html lang="en"><head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#13151d">
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0a0d17">
 <title>{{ title }} · Hannibal</title>
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Manrope:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 <style>
-:root{color-scheme:dark;--bg:#13151d;--panel:#1b1e29;--raised:#242839;--line:#2c3144;--text:#e9ebf3;--muted:#9aa0b6;--accent:#5b6af0;--link:#9ea9ff;--ok:#4cc38a;--bad:#ef6a6a;--gone:#7d8398;--r:12px}
+:root{color-scheme:dark;--bg:#0a0d17;--raised:#1c2236;--line:rgba(255,255,255,.09);--text:#eef0f7;--muted:#959cb4;--gold:#f2b84b;--link:#f6cf7d;--ok:#43d392;--bad:#ff6b7a;--gone:#7e86a0;--r:16px}
 *{box-sizing:border-box}html{-webkit-text-size-adjust:100%}
-body{margin:0;background:var(--bg);color:var(--text);font:15px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased}
+body{margin:0;color:var(--text);font:15px/1.55 Manrope,system-ui,-apple-system,"Segoe UI",sans-serif;-webkit-font-smoothing:antialiased;background-color:var(--bg);background-image:radial-gradient(900px 520px at 6% -6%,rgba(242,184,75,.12),transparent 62%),radial-gradient(900px 640px at 100% 100%,rgba(88,101,242,.18),transparent 60%);background-attachment:fixed}
+body.menu-open{overflow:hidden}
 a{color:var(--link);text-decoration:none}a:hover{text-decoration:underline}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px;border-radius:6px}
-header{position:sticky;top:0;z-index:5;background:rgba(19,21,29,.92);-webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px);border-bottom:1px solid var(--line)}
-.bar{max-width:1040px;margin:0 auto;padding:12px 18px;display:flex;align-items:center;gap:18px}
-.brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:17px;letter-spacing:-.01em;color:var(--text);white-space:nowrap}
-.brand:hover{text-decoration:none}.brand small{color:var(--muted);font-weight:600;font-size:15px}
-.mark{width:30px;height:30px;border-radius:9px;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:800;font-size:15px}
-nav{display:flex;gap:4px;overflow-x:auto;scrollbar-width:none;flex:1}nav::-webkit-scrollbar{display:none}
-nav a{color:var(--muted);font-weight:600;font-size:14px;padding:7px 12px;border-radius:8px;white-space:nowrap}
-nav a:hover{color:var(--text);background:var(--raised);text-decoration:none}nav a.on{color:var(--text);background:var(--raised)}
-.who{color:var(--muted);font-size:13px;white-space:nowrap}
-main{max-width:1040px;margin:28px auto 56px;padding:0 18px}
-h1{font-size:28px;line-height:1.2;letter-spacing:-.02em;font-weight:800;margin:0 0 6px}
+:focus-visible{outline:2px solid var(--gold);outline-offset:2px;border-radius:6px}
+svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.app{display:flex;min-height:100vh}.content{flex:1;min-width:0}
+aside{width:262px;flex:none;position:sticky;top:0;height:100vh;padding:22px 14px 16px;display:flex;flex-direction:column;gap:20px;background:rgba(11,14,26,.72);-webkit-backdrop-filter:blur(18px);backdrop-filter:blur(18px);border-right:1px solid var(--line)}
+.brand{display:flex;align-items:center;gap:12px;color:var(--text);font-weight:800;font-size:17px;letter-spacing:-.01em;padding:0 6px}
+.brand:hover{text-decoration:none}.brand small{display:block;color:var(--muted);font-weight:500;font-size:12px;letter-spacing:0}
+.mark{width:36px;height:36px;border-radius:11px;background:linear-gradient(145deg,#f7c764,#d9902a);color:#1a1305;display:grid;place-items:center;font-weight:800;font-size:17px;box-shadow:0 6px 18px -6px rgba(242,184,75,.6)}
+.srv{display:flex;align-items:center;gap:11px;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:rgba(255,255,255,.035);color:var(--text)}
+.srv:hover{text-decoration:none;background:rgba(255,255,255,.06)}.srv b{display:block;font-size:14px;line-height:1.25}.srv small{color:var(--muted);font-size:12px}
+.srv .sicon{width:34px;height:34px;border-radius:10px;font-size:14px}
+.side-nav{display:flex;flex-direction:column;gap:3px;flex:1}
+.side-nav a{display:flex;align-items:center;gap:12px;padding:10px 12px;border-radius:11px;color:var(--muted);font-weight:600}
+.side-nav a:hover{color:var(--text);background:rgba(255,255,255,.05);text-decoration:none}
+.side-nav a.on{color:var(--text);background:linear-gradient(90deg,rgba(242,184,75,.18),rgba(242,184,75,.03));box-shadow:inset 3px 0 0 var(--gold)}
+.side-nav a.on svg{color:var(--gold)}
+.me{display:flex;align-items:center;gap:11px;padding:10px 8px 0;border-top:1px solid var(--line)}
+.me .av{width:34px;height:34px;border-radius:50%;background:var(--raised);display:grid;place-items:center;font-weight:800}
+.me div{flex:1;min-width:0;line-height:1.3;font-weight:600;font-size:14px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.me small{display:block;color:var(--muted);font-weight:500;font-size:12px}
+.me a{color:var(--muted);padding:8px;border-radius:9px}.me a:hover{color:var(--bad);background:rgba(255,255,255,.05)}
+.scrim{display:none}.topbar{display:none}
+main{max-width:980px;margin:0 auto;padding:34px 30px 72px}
+main.plain{max-width:480px;padding-top:6vh}
+h1{font-size:30px;line-height:1.2;letter-spacing:-.025em;font-weight:800;margin:0 0 6px}
 h2{font-size:17px;font-weight:700;letter-spacing:-.01em;margin:0 0 12px}
 p{margin:0 0 12px}.muted{color:var(--muted)}.small{font-size:13px}
 code{background:var(--raised);padding:2px 6px;border-radius:6px;font-size:13px}
-.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--r);padding:20px;margin-bottom:16px}
-.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:4px}
-.stats{display:grid;grid-template-columns:repeat(4,1fr);background:var(--panel);border:1px solid var(--line);border-radius:var(--r);margin:20px 0;overflow:hidden}
-.stats>*{padding:16px 18px;color:inherit;border-left:1px solid var(--line);display:block}.stats>*:first-child{border-left:0}
-.stats a:hover{background:var(--raised);text-decoration:none}
+.card{background:linear-gradient(180deg,rgba(255,255,255,.05),rgba(255,255,255,.02));border:1px solid var(--line);border-radius:var(--r);padding:22px;margin-bottom:16px;box-shadow:0 18px 40px -26px rgba(0,0,0,.9);overflow-x:auto}
+.topline{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:6px}
+.stats{display:grid;grid-template-columns:repeat(4,1fr);background:rgba(255,255,255,.03);border:1px solid var(--line);border-radius:var(--r);margin:22px 0;overflow:hidden}
+.stats>*{padding:18px 20px;color:inherit;border-left:1px solid var(--line);display:block}.stats>*:first-child{border-left:0}
+.stats a:hover{background:rgba(255,255,255,.05);text-decoration:none}
 .stats .l{display:flex;align-items:center;gap:7px;color:var(--muted);font-size:13px;font-weight:600}
-.stats .n{font-size:26px;font-weight:800;letter-spacing:-.02em;line-height:1.25;font-variant-numeric:tabular-nums}
-.dot{width:8px;height:8px;border-radius:50%;background:var(--gone);display:inline-block}.dot.open{background:var(--ok)}.dot.closed{background:var(--bad)}
+.stats .n{font-size:30px;font-weight:800;letter-spacing:-.03em;line-height:1.25;font-variant-numeric:tabular-nums}
+.stats>*:nth-child(1) .n{color:var(--ok)}.stats>*:nth-child(2) .n{color:var(--bad)}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--gone);display:inline-block}.dot.open{background:var(--ok);box-shadow:0 0 10px var(--ok)}.dot.closed{background:var(--bad)}
 .sicon{width:46px;height:46px;border-radius:13px;background:var(--raised);display:grid;place-items:center;font-weight:800;font-size:18px;overflow:hidden;flex:none}.sicon img{width:100%;height:100%;object-fit:cover}
 label{display:block;font-weight:600;font-size:14px;color:var(--muted);margin:16px 0 6px}
-input,textarea,select{width:100%;background:var(--bg);color:var(--text);border:1px solid var(--line);border-radius:9px;padding:11px 12px;font:inherit}
-input:focus,textarea:focus,select:focus{outline:none;border-color:var(--accent);box-shadow:0 0 0 3px rgba(91,106,240,.25)}
-input[type=checkbox]{width:auto;margin-right:8px}textarea{min-height:120px;resize:vertical}
+input,textarea,select{width:100%;background:rgba(6,8,16,.55);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:11px 12px;font:inherit}
+input:focus,textarea:focus,select:focus{outline:none;border-color:var(--gold);box-shadow:0 0 0 3px rgba(242,184,75,.2)}
+input[type=checkbox]{width:auto;margin-right:8px;accent-color:var(--gold)}textarea{min-height:120px;resize:vertical}
 .check{display:flex;align-items:center;font-weight:500;color:var(--text);margin:8px 0}
-button,.button{display:inline-flex;align-items:center;justify-content:center;border:1px solid transparent;border-radius:9px;background:var(--accent);color:#fff;font:inherit;font-weight:700;font-size:14px;padding:10px 16px;cursor:pointer;transition:background .15s}
-button:hover,.button:hover{background:#6c7af4;text-decoration:none}
-button.secondary,.button.secondary{background:var(--raised);border-color:var(--line);color:var(--text)}
-button.secondary:hover,.button.secondary:hover{background:#2d3248}
-button.danger{background:transparent;border-color:rgba(239,106,106,.5);color:var(--bad)}button.danger:hover{background:rgba(239,106,106,.12)}
+button,.button{display:inline-flex;align-items:center;justify-content:center;gap:8px;border:1px solid transparent;border-radius:10px;background:linear-gradient(180deg,#f7c764,#e8a734);color:#1a1305;font:inherit;font-weight:800;font-size:14px;padding:10px 18px;cursor:pointer;box-shadow:0 8px 20px -10px rgba(242,184,75,.7);transition:filter .15s}
+button:hover,.button:hover{filter:brightness(1.08);text-decoration:none}
+button.secondary,.button.secondary{background:rgba(255,255,255,.07);border-color:var(--line);color:var(--text);box-shadow:none}
+button.danger{background:transparent;border-color:rgba(255,107,122,.5);color:var(--bad);box-shadow:none}button.danger:hover{background:rgba(255,107,122,.12);filter:none}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}
 table{width:100%;border-collapse:collapse}
 th{color:var(--muted);font-size:13px;font-weight:600;text-align:left;padding:10px 12px;border-bottom:1px solid var(--line)}
-td{padding:13px 12px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}tr:hover td{background:rgba(255,255,255,.02)}
+td{padding:14px 12px;border-bottom:1px solid var(--line);vertical-align:middle}tr:last-child td{border-bottom:0}tr:hover td{background:rgba(255,255,255,.03)}
 .badge{display:inline-flex;align-items:center;gap:6px;border-radius:999px;padding:3px 10px;background:var(--raised);color:var(--muted);font-size:12.5px;font-weight:600}
 .badge::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor}
-.badge.open{background:rgba(76,195,138,.12);color:var(--ok)}.badge.closed{background:rgba(239,106,106,.12);color:var(--bad)}.badge.deleted{background:rgba(125,131,152,.16);color:var(--gone)}
-.tabs{display:flex;gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;max-width:100%;overflow-x:auto}
-.tabs a{color:var(--muted);font-weight:600;font-size:14px;padding:7px 14px;border-radius:7px}.tabs a:hover{text-decoration:none;color:var(--text)}.tabs a.on{background:var(--raised);color:var(--text)}
+.badge.open{background:rgba(67,211,146,.13);color:var(--ok)}.badge.closed{background:rgba(255,107,122,.13);color:var(--bad)}.badge.deleted{background:rgba(126,134,160,.16);color:var(--gone)}
+.tabs{display:flex;gap:4px;background:rgba(255,255,255,.04);border:1px solid var(--line);border-radius:12px;padding:4px;max-width:100%;overflow-x:auto}
+.tabs a{color:var(--muted);font-weight:600;font-size:14px;padding:7px 14px;border-radius:8px}.tabs a:hover{text-decoration:none;color:var(--text)}.tabs a.on{background:rgba(242,184,75,.16);color:var(--link)}
 .msg{padding:12px 0;border-bottom:1px solid var(--line)}.msg:last-child{border:0}
-.msg .meta{display:flex;gap:8px;align-items:baseline;margin-bottom:2px}.msg .meta span{color:var(--muted);font-size:12.5px}
+.msg .meta{display:flex;gap:8px;align-items:baseline;margin-bottom:2px}.msg .meta b{color:var(--link)}.msg .meta span{color:var(--muted);font-size:12.5px}
 .txt{white-space:pre-wrap;overflow-wrap:anywhere}
-.emb{border-left:3px solid var(--accent);background:var(--raised);border-radius:8px;padding:10px 14px;margin:8px 0}
-.flash{padding:12px 14px;border-radius:10px;background:var(--panel);border:1px solid var(--line);border-left:3px solid var(--accent);margin:0 0 16px}
-.login{max-width:440px;margin:10vh auto 0;text-align:center;padding:32px}
-@media(max-width:720px){.bar{flex-wrap:wrap;gap:8px 12px;padding:10px 14px}.who{order:2;margin-left:auto}nav{order:3;flex-basis:100%}main{margin:20px auto 40px;padding:0 14px}h1{font-size:24px}.card{padding:16px}table{font-size:14px}th,td{padding:11px 8px}.hide-mobile{display:none}.stats{grid-template-columns:repeat(2,1fr)}.stats>*:nth-child(3){border-left:0}.stats>*:nth-child(n+3){border-top:1px solid var(--line)}}
+.emb{border-left:3px solid var(--gold);background:rgba(255,255,255,.04);border-radius:10px;padding:10px 14px;margin:8px 0}
+.flash{padding:12px 14px;border-radius:12px;background:rgba(242,184,75,.1);border:1px solid rgba(242,184,75,.3);margin:0 0 16px}
+.login{text-align:center;padding:34px 28px}
+@media(max-width:900px){
+aside{position:fixed;left:0;top:0;bottom:0;z-index:30;width:286px;max-width:86vw;transform:translateX(-104%);transition:transform .25s ease;background:rgba(10,13,24,.97);padding-top:calc(22px + env(safe-area-inset-top))}
+body.menu-open aside{transform:none}
+body.menu-open .scrim{display:block;position:fixed;inset:0;z-index:20;background:rgba(3,5,10,.65);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+.topbar{display:flex;align-items:center;gap:12px;position:sticky;top:0;z-index:10;padding:10px 14px;padding-top:calc(10px + env(safe-area-inset-top));background:rgba(10,13,23,.82);-webkit-backdrop-filter:blur(14px);backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.topbar button{padding:9px;background:rgba(255,255,255,.07);border-color:var(--line);color:var(--text);box-shadow:none}
+.topbar .mark{width:28px;height:28px;font-size:14px;border-radius:9px}.topbar b{font-weight:800;letter-spacing:-.01em}
+main{padding:22px 14px 56px}h1{font-size:25px}.card{padding:16px}table{font-size:14px}th,td{padding:11px 8px}.hide-mobile{display:none}
+.stats{grid-template-columns:repeat(2,1fr)}.stats>*:nth-child(3){border-left:0}.stats>*:nth-child(n+3){border-top:1px solid var(--line)}}
 @media(prefers-reduced-motion:reduce){*{transition:none!important}}
 </style></head><body>
-<header><div class="bar">
-<a class="brand" href="{{ url_for('choose_server') if logged_in else url_for('login') }}"><span class="mark">H</span>Hannibal <small>Control</small></a>
-{% if logged_in %}{% set ep = request.endpoint %}<nav>
-<a class="{{ 'on' if ep in ['choose_server','dashboard'] }}" href="{{ url_for('choose_server') }}">Overview</a>
-<a class="{{ 'on' if ep in ['tickets','ticket_detail'] }}" href="{{ url_for('tickets') }}">Tickets</a>
-{% if is_admin %}<a class="{{ 'on' if ep == 'settings_page' }}" href="{{ url_for('settings_page') }}">Settings</a><a class="{{ 'on' if ep == 'embed_page' }}" href="{{ url_for('embed_page') }}">Embed builder</a>{% endif %}
-<a href="{{ url_for('logout') }}">Log out</a></nav><span class="who">{{ session.get('username', '') }}</span>{% endif %}
-</div></header>
+{% if logged_in %}{% set ep = request.endpoint %}
+<div class="app">
+<aside id="side">
+<a class="brand" href="{{ url_for('choose_server') }}"><span class="mark">H</span><span>Hannibal<small>Ticket control</small></span></a>
+{% if session.get('guild_name') %}<a class="srv" href="{{ url_for('choose_server') }}"><span class="sicon">{{ session.get('guild_name')[:1] }}</span><span><b>{{ session.get('guild_name') }}</b><small>Switch server</small></span></a>{% endif %}
+<nav class="side-nav">
+<a class="{{ 'on' if ep in ['choose_server','dashboard'] }}" href="{{ url_for('choose_server') }}"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="7" height="7" rx="2"/><rect x="14" y="3" width="7" height="7" rx="2"/><rect x="3" y="14" width="7" height="7" rx="2"/><rect x="14" y="14" width="7" height="7" rx="2"/></svg>Overview</a>
+<a class="{{ 'on' if ep in ['tickets','ticket_detail'] }}" href="{{ url_for('tickets') }}"><svg viewBox="0 0 24 24"><path d="M3 9a2 2 0 0 0 0 6v3a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-3a2 2 0 0 1 0-6V6a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1z"/><path d="M13 5v14" stroke-dasharray="2 3"/></svg>Tickets</a>
+{% if is_admin %}<a class="{{ 'on' if ep == 'settings_page' }}" href="{{ url_for('settings_page') }}"><svg viewBox="0 0 24 24"><path d="M4 7h10M18 7h2M4 17h2M10 17h10"/><circle cx="16" cy="7" r="2"/><circle cx="8" cy="17" r="2"/></svg>Settings</a>
+<a class="{{ 'on' if ep == 'embed_page' }}" href="{{ url_for('embed_page') }}"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 9h18M9 9v11"/></svg>Embed builder</a>{% endif %}
+</nav>
+<div class="me"><span class="av">{{ session.get('username', '?')[:1]|upper }}</span><div>{{ session.get('username', '') }}<small>{{ (session.get('level') or 'member')|capitalize }}</small></div><a href="{{ url_for('logout') }}" title="Log out" aria-label="Log out"><svg viewBox="0 0 24 24"><path d="M9 4H5a1 1 0 0 0-1 1v14a1 1 0 0 0 1 1h4M16 8l4 4-4 4M20 12H9"/></svg></a></div>
+</aside>
+<div class="scrim" onclick="document.body.classList.remove('menu-open')"></div>
+<div class="content">
+<div class="topbar"><button type="button" aria-label="Open menu" onclick="document.body.classList.add('menu-open')"><svg viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h16"/></svg></button><span class="mark">H</span><b>Hannibal</b></div>
 <main>{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
+</div></div>
+{% else %}
+<main class="plain">{% with messages=get_flashed_messages() %}{% for message in messages %}<div class="flash">{{ message }}</div>{% endfor %}{% endwith %}{{ body|safe }}</main>
+{% endif %}
 </body></html>
 """
 
