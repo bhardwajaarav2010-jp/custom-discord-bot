@@ -34,7 +34,7 @@ from urllib.parse import urlencode
 
 import requests
 from flask import (
-    Flask, request, redirect, url_for, session,
+    Flask, Response, request, redirect, url_for, session,
     render_template_string, abort, flash
 )
 from markupsafe import Markup
@@ -665,8 +665,8 @@ def tickets(guild):
     <form method="get"><select name="status" onchange="this.form.submit()">
     {% for value, label in [('all','All statuses'),('open','Open'),('closed','Closed'),('deleted','Deleted')] %}<option value="{{ value }}" {% if status==value %}selected{% endif %}>{{ label }}</option>{% endfor %}
     </select></form></div>
-    <div class="card">{% if rows %}<table><tr><th>Ticket</th><th>Category</th><th>Status</th><th class="hide-mobile">Owner ID</th><th>Claimed by</th></tr>
-    {% for t in rows %}<tr><td><a href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}">#{{ "%04d"|format(t.ticket_id) }}</a></td><td>{{ t.category }}</td><td><span class="badge {{ t.status }}">{{ t.status }}</span></td><td class="hide-mobile">{{ t.user_id }}</td><td>{{ t.claimed_by or "—" }}</td></tr>{% endfor %}</table>{% else %}<p class="muted">No tickets in this filter.</p>{% endif %}</div>
+    <div class="card">{% if rows %}<table><tr><th>Ticket</th><th>Category</th><th>Status</th><th class="hide-mobile">Owner ID</th><th>Claimed by</th><th>Record</th></tr>
+    {% for t in rows %}<tr><td><a href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}">#{{ "%04d"|format(t.ticket_id) }}</a></td><td>{{ t.category }}</td><td><span class="badge {{ t.status }}">{{ t.status }}</span></td><td class="hide-mobile">{{ t.user_id }}</td><td>{{ t.claimed_by or "—" }}</td><td><a href="{{ url_for('ticket_detail', ticket_id=t.ticket_id) }}{% if t.status != 'open' %}#transcript{% endif %}">{% if t.status == 'open' %}Chat{% else %}Transcript{% endif %}</a></td></tr>{% endfor %}</table>{% else %}<p class="muted">No tickets in this filter.</p>{% endif %}</div>
     """
     return page("Tickets", body, guild=guild, rows=rows, status=status)
 
@@ -688,10 +688,13 @@ def safe_channel_name(value):
     return value[:45] or "user"
 
 
-def send_channel_message(channel_id, content):
+def send_channel_message(channel_id, content, mention_user=None):
+    allowed = {"parse": []}
+    if mention_user:
+        allowed["users"] = [str(mention_user)]
     return api("POST", f"/channels/{channel_id}/messages", bot=True, json={
         "content": content,
-        "allowed_mentions": {"parse": []}
+        "allowed_mentions": allowed
     })
 
 
@@ -841,6 +844,7 @@ def save_transcript(guild_id, channel_id, channel_name, ticket, actor_id):
         return False
     log_id = row["log_channel_id"]
     transcript = create_transcript_html(channel_id, channel_name)
+    store_transcript(ticket["ticket_id"], guild_id, transcript)
     embed = {
         "title": f"Ticket #{ticket['ticket_id']:04d} • Dashboard action",
         "color": 0x555555,
@@ -866,6 +870,115 @@ def save_transcript(guild_id, channel_id, channel_name, ticket, actor_id):
 
 
 # ---------------------------------------------------------------------------
+# Transcript storage and lookup
+# ---------------------------------------------------------------------------
+
+def ensure_tables():
+    with db_connect() as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS web_transcripts ("
+            "ticket_id INTEGER PRIMARY KEY, guild_id INTEGER NOT NULL, "
+            "html BLOB NOT NULL, saved_at TEXT DEFAULT CURRENT_TIMESTAMP)"
+        )
+
+
+try:
+    ensure_tables()
+except sqlite3.Error as _error:
+    print(f"Dashboard could not prepare transcript table: {_error}")
+
+
+def store_transcript(ticket_id, guild_id, data):
+    try:
+        ensure_tables()
+        with db_connect() as db:
+            db.execute(
+                "INSERT OR REPLACE INTO web_transcripts(ticket_id, guild_id, html) VALUES(?,?,?)",
+                (int(ticket_id), int(guild_id), sqlite3.Binary(data))
+            )
+    except sqlite3.Error as error:
+        app.logger.warning("Could not store transcript: %s", error)
+
+
+def load_transcript(ticket_id, guild_id):
+    try:
+        ensure_tables()
+        with db_connect() as db:
+            row = db.execute(
+                "SELECT html FROM web_transcripts WHERE ticket_id=? AND guild_id=?",
+                (int(ticket_id), int(guild_id))
+            ).fetchone()
+    except sqlite3.Error:
+        return None
+    return bytes(row["html"]) if row else None
+
+
+def download_attachment(att):
+    url = str(att.get("url", ""))
+    if not re.match(r"^https://(cdn\.discordapp\.com|media\.discordapp\.net)/", url):
+        return None
+    response = requests.get(url, timeout=20)
+    if not response.ok or len(response.content) > 5 * 1024 * 1024:
+        return None
+    return response.content
+
+
+def find_logged_transcript(guild_id, ticket_id):
+    """Look through the log channel for the transcript file the bot posted."""
+    with db_connect() as db:
+        row = db.execute(
+            "SELECT log_channel_id FROM settings WHERE guild_id=?", (int(guild_id),)
+        ).fetchone()
+    if not row or not row["log_channel_id"]:
+        return None
+    prefix = f"Ticket #{int(ticket_id):04d}"
+    before = None
+    for _ in range(10):  # up to 1,000 log messages, newest first
+        params = {"limit": 100}
+        if before:
+            params["before"] = before
+        batch = api(
+            "GET", f"/channels/{row['log_channel_id']}/messages",
+            bot=True, params=params
+        ) or []
+        if not batch:
+            break
+        for msg in batch:
+            for emb in msg.get("embeds", []):
+                title = emb.get("title") or ""
+                if title == prefix or title.startswith(prefix + " "):
+                    for att in msg.get("attachments", []):
+                        if str(att.get("filename", "")).endswith(".html"):
+                            data = download_attachment(att)
+                            if data:
+                                return data
+        before = batch[-1]["id"]
+        if len(batch) < 100:
+            break
+    return None
+
+
+def get_transcript_html(ticket):
+    """Saved copy, else the one posted in the log channel, else (for a closed
+    ticket whose channel still exists) a fresh one built from the channel."""
+    ticket_id = ticket["ticket_id"]
+    stored = load_transcript(ticket_id, ticket["guild_id"])
+    if stored:
+        return stored
+    try:
+        data = find_logged_transcript(ticket["guild_id"], ticket_id)
+        if data:
+            store_transcript(ticket_id, ticket["guild_id"], data)
+            return data
+        if ticket["status"] == "closed":
+            channel = api("GET", f"/channels/{ticket['channel_id']}", bot=True)
+            return create_transcript_html(ticket["channel_id"], channel.get("name", "ticket"))
+    except (requests.RequestException, RuntimeError) as error:
+        app.logger.warning("Transcript lookup failed for #%s: %s", ticket_id, error)
+    return None
+
+
+# ---------------------------------------------------------------------------
 # Ticket detail + actions
 # ---------------------------------------------------------------------------
 
@@ -876,8 +989,11 @@ def ticket_detail(guild, ticket_id):
     if not ticket:
         abort(404)
     messages = None
-    if ticket["status"] in ("open", "closed"):
+    has_transcript = False
+    if ticket["status"] == "open":
         messages = fetch_recent_messages(ticket["channel_id"])
+    else:
+        has_transcript = get_transcript_html(ticket) is not None
     body = r"""
     <div class="topline"><div><h1>Ticket #{{ "%04d"|format(ticket.ticket_id) }}</h1><p class="muted">{{ ticket.category }} · <span class="badge {{ ticket.status }}">{{ ticket.status }}</span></p></div><a href="{{ url_for('tickets') }}">← Back to tickets</a></div>
     <div class="card"><p><b>Owner ID:</b> {{ ticket.user_id }}</p><p><b>Channel ID:</b> {{ ticket.channel_id }}</p><p><b>Claimed by:</b> {{ ticket.claimed_by or "Unclaimed" }}</p><p><b>Created:</b> {{ ticket.created_at }}</p><p><b>Closed:</b> {{ ticket.closed_at or "—" }}</p>
@@ -891,7 +1007,7 @@ def ticket_detail(guild, ticket_id):
     {% if is_admin and ticket.status in ['open','closed'] %}<form method="post" action="{{ url_for('ticket_action',ticket_id=ticket.ticket_id,action='delete') }}" onsubmit="return confirm('Delete this Discord ticket channel?')">{{ csrf }}<button class="danger">Delete channel</button></form>{% endif %}
     </div><p class="muted small">Actions affect the real Discord channel. Deleting a channel cannot be undone.</p></div>
 
-    {% if ticket.status != 'deleted' %}
+    {% if ticket.status == 'open' %}
     <div class="card"><h2>Conversation</h2>
     {% if messages is none %}<p class="muted">The channel could not be read (it may be deleted, or the bot lacks access).</p>
     {% elif not messages %}<p class="muted">No messages.</p>
@@ -899,12 +1015,74 @@ def ticket_detail(guild, ticket_id):
       {% if m.content %}<div class="txt">{{ m.content }}</div>{% endif %}
       {% for e in m.embeds %}<div class="emb">{% if e.title %}<b>{{ e.title }}</b>{% endif %}{% if e.description %}<div class="txt">{{ e.description }}</div>{% endif %}{% for f in e.fields %}<div class="txt" style="margin-top:6px"><b>{{ f.name }}</b><br>{{ f.value }}</div>{% endfor %}</div>{% endfor %}
       {% for a in m.attachments %}<div><a href="{{ a.url }}" target="_blank" rel="noopener noreferrer">📎 {{ a.name }}</a></div>{% endfor %}
+      {% if not m.content and not m.embeds and not m.attachments %}<div class="muted small">[message text hidden: turn on the Message Content intent for the bot]</div>{% endif %}
     </div>{% endfor %}{% endif %}
-    <p class="muted small">Showing the latest 60 messages. Member messages appear only if the bot has the Message Content intent enabled.</p></div>
+    <p class="muted small">Showing the latest 60 messages.</p></div>
+
+    <div class="card" id="reply"><h2>Reply in this ticket</h2>
+    <form method="post" action="{{ url_for('ticket_send', ticket_id=ticket.ticket_id) }}">{{ csrf }}
+    <textarea name="message" maxlength="1900" placeholder="Type a message to send into the ticket channel…" required></textarea>
+    <label class="check"><input type="checkbox" name="mention_owner" value="1">Ping the ticket owner</label>
+    <div class="actions"><button type="submit">Send message</button><a class="button secondary" href="{{ url_for('ticket_detail', ticket_id=ticket.ticket_id) }}">Refresh</a></div>
+    <p class="muted small">Messages are sent by Hannibal and labelled with your name.</p></form></div>
+    {% else %}
+    <div class="card" id="transcript"><div class="topline"><h2>Transcript</h2>
+    {% if has_transcript %}<div><a href="{{ url_for('ticket_transcript', ticket_id=ticket.ticket_id) }}" target="_blank" rel="noopener">Open full page</a> · <a href="{{ url_for('ticket_transcript', ticket_id=ticket.ticket_id, download=1) }}">Download</a></div>{% endif %}</div>
+    {% if has_transcript %}<iframe sandbox src="{{ url_for('ticket_transcript', ticket_id=ticket.ticket_id) }}" style="width:100%;height:70vh;border:1px solid var(--line);border-radius:8px;background:#202225"></iframe>
+    {% else %}<p class="muted">No transcript could be found for this ticket. Transcripts are found in the log channel set in Settings, so this ticket may have been closed before a log channel existed, or the file was removed.</p>{% endif %}</div>
     {% endif %}
     """
     return page("Ticket detail", body, guild=guild, ticket=ticket,
-                messages=messages, csrf=csrf_field())
+                messages=messages, has_transcript=has_transcript, csrf=csrf_field())
+
+
+@app.route("/tickets/<int:ticket_id>/transcript")
+@guild_required()
+def ticket_transcript(guild, ticket_id):
+    ticket = fetch_ticket(guild["id"], ticket_id)
+    if not ticket or ticket["status"] == "open":
+        abort(404)
+    data = get_transcript_html(ticket)
+    if not data:
+        abort(404)
+    response = Response(data, mimetype="text/html")
+    # The transcript is user-generated content: render it fully sandboxed.
+    response.headers["Content-Security-Policy"] = (
+        "sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src https: data:"
+    )
+    if request.args.get("download"):
+        response.headers["Content-Disposition"] = (
+            f'attachment; filename="ticket-{ticket_id:04d}-transcript.html"'
+        )
+    return response
+
+
+@app.route("/tickets/<int:ticket_id>/send", methods=["POST"])
+@guild_required()
+def ticket_send(guild, ticket_id):
+    check_csrf()
+    ticket = fetch_ticket(guild["id"], ticket_id)
+    if not ticket:
+        abort(404)
+    back = url_for("ticket_detail", ticket_id=ticket_id) + "#reply"
+    if ticket["status"] != "open":
+        flash("Only open tickets can receive messages.")
+        return redirect(back)
+    text = request.form.get("message", "").strip()
+    if not text:
+        flash("Type a message first.")
+        return redirect(back)
+    name = session.get("username", "Staff")
+    mention = ticket["user_id"] if request.form.get("mention_owner") else None
+    lead = f"<@{mention}> " if mention else ""
+    content = f"{lead}**{name} (via dashboard):** {text}"[:2000]
+    try:
+        send_channel_message(ticket["channel_id"], content, mention_user=mention)
+        flash("Message sent.")
+    except (requests.RequestException, RuntimeError) as error:
+        app.logger.warning("Dashboard message failed: %s", error)
+        flash(f"Message not sent: {str(error)[:180]}")
+    return redirect(back)
 
 
 @app.route("/tickets/<int:ticket_id>/<action>", methods=["POST"])
