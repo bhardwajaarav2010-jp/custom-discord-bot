@@ -6,6 +6,7 @@ import html
 import discord
 import database
 import dashboard
+import welcome
 
 from discord import app_commands
 from discord.ext import tasks
@@ -13,6 +14,9 @@ from discord.ext import tasks
 TOKEN = os.getenv("DISCORD_TOKEN")
 
 intents = discord.Intents.default()
+# Needed for on_member_join / on_member_remove (welcome + leave messages).
+# Also enable "Server Members Intent" in the Discord Developer Portal.
+intents.members = True
 
 GIF_URL = "https://static2.klipy.com/ii/d6b0ce929193df3c242ac34b5654d2ce/ac/10/gZsQEPqV.gif"
 
@@ -58,22 +62,6 @@ class CustomBot(discord.Client):
             delete_expired_tickets.start()
 
     async def on_ready(self):
-        dashboard.set_bot_guild_ids(g.id for g in self.guilds)
-        print(f"Hannibal connected as {self.user}")
-
-        # Start the web dashboard.
-        dashboard.start_dashboard()
-
-        self.add_view(TicketPanelView())
-        self.add_view(TicketOpenView())
-        self.add_view(TicketClosedView())
-
-        await self.tree.sync()
-
-        if not delete_expired_tickets.is_running():
-            delete_expired_tickets.start()
-
-    async def on_ready(self):
         # Refresh the server list available to the dashboard.
         dashboard.set_bot_guild_ids(
             guild.id for guild in self.guilds
@@ -83,6 +71,59 @@ class CustomBot(discord.Client):
             f"Hannibal connected as {self.user}; "
             "dashboard guild access refreshed."
         )
+
+    async def on_guild_join(self, guild):
+        dashboard.set_bot_guild_ids(g.id for g in self.guilds)
+
+    async def on_guild_remove(self, guild):
+        dashboard.set_bot_guild_ids(g.id for g in self.guilds)
+
+    async def on_member_join(self, member):
+        await send_welcome_or_leave(member, "welcome")
+
+    async def on_member_remove(self, member):
+        await send_welcome_or_leave(member, "leave")
+
+
+# =========================
+# WELCOME / LEAVE MESSAGES
+# =========================
+
+async def send_welcome_or_leave(member, kind):
+    if member.bot:
+        return
+
+    config = welcome.get_config(member.guild.id, kind)
+
+    if not config["saved"] or not config["enabled"] or not config["channel_id"]:
+        return
+
+    channel = member.guild.get_channel(config["channel_id"])
+
+    if channel is None:
+        return
+
+    content, embed_data = welcome.build_message(
+        config,
+        welcome.member_context(member),
+        avatar_url=member.display_avatar.url
+    )
+
+    if not content and not embed_data:
+        return
+
+    try:
+        await channel.send(
+            content=content,
+            embed=discord.Embed.from_dict(embed_data) if embed_data else None,
+            allowed_mentions=discord.AllowedMentions(
+                everyone=False,
+                roles=False,
+                users=True
+            )
+        )
+    except discord.HTTPException as error:
+        print(f"Could not send {kind} message in {member.guild.id}: {error}")
 
 
 bot = CustomBot()
